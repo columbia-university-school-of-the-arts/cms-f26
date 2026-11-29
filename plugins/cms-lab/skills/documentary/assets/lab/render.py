@@ -2,6 +2,8 @@
 
     python render.py                              check cut.md, then render out/cut-<date>-<time>.mp4
     python render.py frames <clip> <time> [...]   pull stills from a clip into frames/
+                                                  (--show-hide outlines cut.md's Hide boxes in red)
+    python render.py sheet <clip> [--every 3]     one image of stills every few seconds, to check a shot
 
 The edit list is a Markdown table with the columns
 Clip | In | Out | Narration | Caption | Hide (Hide is optional).
@@ -11,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+import argparse
 import json
 import re
 import subprocess
@@ -308,38 +311,104 @@ def render(lab: Path, font: str | None = None, now: datetime | None = None) -> P
     return video
 
 
-def extract_frames(lab: Path, clip: str, times: list[str]) -> list[Path]:
-    """Stills from a clip in clips/, or from any file under the lab named by its path (out/cut-....mp4)."""
-    lab = Path(lab)
+def _source(lab: Path, clip: str) -> Path:
     source = lab / clip if '/' in clip else lab / 'clips' / clip
     if not source.is_file():
         raise SystemExit(f'{clip} is not in clips/' if '/' not in clip else f'{clip} does not exist')
+    return source
+
+
+def _hide_boxes(lab: Path, clip: str) -> list[tuple[int, int, int, int]]:
+    try:
+        shots = parse_cut((lab / 'cut.md').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    return [box for shot in shots if shot.clip == clip for box in shot.hide]
+
+
+def extract_frames(lab: Path, clip: str, times: list[str], show_hide: bool = False) -> list[Path]:
+    """Stills from a clip in clips/, or from any file under the lab named by its path (out/cut-....mp4).
+
+    With show_hide, every Hide box cut.md gives this clip is outlined in red on the still, so a box
+    can be checked before rendering.
+    """
+    lab = Path(lab)
+    source = _source(lab, clip)
     length = probe_duration(source)
     stamps = [(text, parse_time(text) or 0.0) for text in times]
     late = [text for text, t in stamps if t >= length]
     if late:
         raise SystemExit(f'{source.name} is only {length:.1f} s long; no still at {", ".join(late)}')
+    boxes = _hide_boxes(lab, clip) if show_hide else []
+    if show_hide and not boxes:
+        print(f'cut.md has no Hide box for {clip}; the stills are plain.')
+    outline = ','.join(f'drawbox=x={x}:y={y}:w={w}:h={h}:color=red:t=6' for x, y, w, h in boxes)
     (lab / 'frames').mkdir(exist_ok=True)
     paths = []
     for text, t in stamps:
-        out = lab / 'frames' / f'{source.stem}-{int(t // 60)}m{int(t % 60):02d}s.png'
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{t:g}', '-i', str(source),
-                        '-frames:v', '1', str(out)], check=True)
+        suffix = '-hide' if show_hide else ''
+        out = lab / 'frames' / f'{source.stem}-{int(t // 60)}m{int(t % 60):02d}s{suffix}.png'
+        cmd = ['ffmpeg', '-v', 'error', '-y', '-ss', f'{t:g}', '-i', str(source), '-frames:v', '1']
+        if outline:
+            cmd += ['-vf', outline]
+        subprocess.run(cmd + [str(out)], check=True)
         if not out.is_file():
             raise SystemExit(f'FFmpeg made no still at {text} from {source.name}')
         paths.append(out)
     return paths
 
 
+def contact_sheet(lab: Path, clip: str, every: float = 3.0, t_in: float | None = None,
+                  t_out: float | None = None, cols: int = 4) -> tuple[Path, list[float]]:
+    """One image of stills every few seconds, each labelled with its time, to check a whole shot."""
+    lab = Path(lab)
+    source = _source(lab, clip)
+    end = min(t_out, probe_duration(source)) if t_out is not None else probe_duration(source)
+    start = t_in or 0.0
+    times, i = [], 0
+    while round(start + i * every, 3) < end:
+        times.append(round(start + i * every, 3))
+        i += 1
+    if not times:
+        raise SystemExit(f'no stills between {start:g} s and {end:g} s')
+    font = find_font()
+    (lab / 'frames').mkdir(exist_ok=True)
+    out = lab / 'frames' / f'{source.stem}-sheet.png'
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for n, t in enumerate(times):
+            label = work / f'label-{n:03d}.txt'
+            label.write_text(f'{int(t // 60)}:{t % 60:04.1f}', encoding='utf-8')
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{t:g}', '-i', str(source), '-frames:v', '1',
+                            '-vf', f'scale=640:-2,{_drawtext(font, label, 28, "h-text_h-12")}',
+                            str(work / f'still-{n:03d}.png')], check=True)
+        rows = -(-len(times) // cols)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(work / 'still-%03d.png'),
+                        '-vf', f'tile={cols}x{rows}', '-frames:v', '1', str(out)], check=True)
+    return out, times
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     lab = Path(__file__).resolve().parent
     if argv[:1] == ['frames']:
-        if len(argv) < 3:
-            print('usage: python render.py frames <clip> <time> [<time> ...]')
+        show = '--show-hide' in argv
+        rest = [a for a in argv[1:] if a != '--show-hide']
+        if len(rest) < 2:
+            print('usage: python render.py frames <clip> <time> [<time> ...] [--show-hide]')
             return 2
-        for p in extract_frames(lab, argv[1], argv[2:]):
+        for p in extract_frames(lab, rest[0], rest[1:], show_hide=show):
             print(p.relative_to(lab))
+        return 0
+    if argv[:1] == ['sheet']:
+        parser = argparse.ArgumentParser(prog='render.py sheet')
+        parser.add_argument('clip')
+        parser.add_argument('--every', type=float, default=3.0, help='seconds between stills (default 3)')
+        parser.add_argument('--in', dest='t_in', default='', help='start, m:ss')
+        parser.add_argument('--out', dest='t_out', default='', help='end, m:ss')
+        a = parser.parse_args(argv[1:])
+        sheet, times = contact_sheet(lab, a.clip, every=a.every, t_in=parse_time(a.t_in), t_out=parse_time(a.t_out))
+        print(f'{sheet.relative_to(lab)}: {len(times)} stills, every {a.every:g} s, each labelled with its time')
         return 0
     font = None
     if argv[:1] == ['--font'] and len(argv) > 1:

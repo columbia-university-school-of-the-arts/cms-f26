@@ -10,7 +10,7 @@ class DocumentarySkillTest(unittest.TestCase):
     def test_manifest(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
         self.assertIn("./skills/documentary", manifest["skills"])
-        self.assertEqual(manifest["version"], "0.12.1")
+        self.assertEqual(manifest["version"], "0.12.2")
 
     def test_skill_text(self):
         text = (SKILL / "SKILL.md").read_text()
@@ -39,6 +39,16 @@ class DocumentarySkillTest(unittest.TestCase):
         t1 = text[positions[1]:positions[2]]
         self.assertIn("two windows", t1)
         self.assertIn("What will you search for", t1)
+
+    def test_capture_marks_the_area_first(self):
+        text = (SKILL / "SKILL.md").read_text()
+        t3 = text[text.index("## Step 3: T3"):text.index("## Step 4: T4")]
+        for needle in ("capture.py --pick", "capture.py --windows", "region-preview.png",
+                       "black is what will be recorded", "--restore-desktop", "Do Not Disturb"):
+            self.assertIn(needle, t3)
+        r2 = text[text.index("## Step 7: R2"):text.index("## Step 8")]
+        for needle in ("render.py sheet", "--show-hide"):
+            self.assertIn(needle, r2)
 
     def test_init_rows(self):
         rows = [l for l in (PLUGIN / "skills/init/references/tools.md").read_text().splitlines()

@@ -4,6 +4,11 @@
     python capture.py --seconds 20 <name>          record 20 seconds
     python capture.py --screen 1 <name>            record the second screen
     python capture.py --list                       list the screens
+    python capture.py --pick                       list the open windows, by number
+    python capture.py --windows 11,14              mark the area around those windows on the
+                                                   desktop picture, save a still of it, and use it
+                                                   for the next recording
+    python capture.py --restore-desktop            put the desktop picture back
 
 macOS only. The recording stops by itself after --seconds, so it works when
 Claude Code runs it. On Windows, record with Xbox Game Bar or OBS Studio.
@@ -12,7 +17,9 @@ from __future__ import annotations
 
 from pathlib import Path
 import argparse
+import json
 import re
+import shutil
 import subprocess
 import sys
 
@@ -74,11 +81,144 @@ def list_screens() -> list[tuple[int, str]]:
     return parse_screens(done.stderr)
 
 
-def capture_cmd(index: int, out: Path, seconds: int = 60, fps: int = 30) -> list[str]:
-    return ['ffmpeg', '-hide_banner', '-v', 'error', '-stats', '-y',
-            '-f', 'avfoundation', '-capture_cursor', '1', '-capture_mouse_clicks', '1',
-            '-pixel_format', 'nv12', '-framerate', str(fps), '-t', str(seconds), '-i', f'{index}:none',
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', str(out)]
+def capture_cmd(index: int, out: Path, seconds: int = 60, fps: int = 30,
+                crop: tuple[int, int, int, int] | None = None) -> list[str]:
+    cmd = ['ffmpeg', '-hide_banner', '-v', 'error', '-stats', '-y',
+           '-f', 'avfoundation', '-capture_cursor', '1', '-capture_mouse_clicks', '1',
+           '-pixel_format', 'nv12', '-framerate', str(fps), '-t', str(seconds), '-i', f'{index}:none']
+    if crop:
+        x, y, w, h = crop
+        cmd += ['-vf', f'crop={w}:{h}:{x}:{y}']
+    return cmd + ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', str(out)]
+
+
+# Windows and screens, read through macOS's own JavaScript (no install needed).
+WINDOWS_JS = """
+ObjC.import('CoreGraphics');
+var arr = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
+  $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID));
+var out = [];
+for (var i = 0; i < arr.count; i++) {
+  var w = ObjC.deepUnwrap(arr.objectAtIndex(i)), b = w.kCGWindowBounds;
+  out.push({id: w.kCGWindowNumber, app: w.kCGWindowOwnerName || '', title: w.kCGWindowName || '',
+            layer: w.kCGWindowLayer, x: b.X, y: b.Y, w: b.Width, h: b.Height});
+}
+JSON.stringify(out);
+"""
+SCREENS_JS = """
+ObjC.import('AppKit');
+var s = $.NSScreen.screens, out = [];
+for (var i = 0; i < s.count; i++) {
+  var x = s.objectAtIndex(i), f = x.frame;
+  out.push({x: f.origin.x, y: f.origin.y, w: f.size.width, h: f.size.height, scale: x.backingScaleFactor});
+}
+JSON.stringify(out);
+"""
+SET_WALLPAPER_JS = """
+ObjC.import('AppKit');
+function run(argv) {
+  var screen = $.NSScreen.screens.objectAtIndex(parseInt(argv[1], 10));
+  var ok = $.NSWorkspace.sharedWorkspace.setDesktopImageURLForScreenOptionsError(
+    $.NSURL.fileURLWithPath(argv[0]), screen, $(), Ref());
+  return ok ? 'ok' : 'failed';
+}
+"""
+STORE = Path.home() / 'Library/Application Support/com.apple.wallpaper/Store/Index.plist'
+REGION_FILE = '.capture-region.json'
+
+
+def _jxa(script: str, *args: str) -> str:
+    done = subprocess.run(['osascript', '-l', 'JavaScript', '-e', script, *args],
+                          capture_output=True, text=True, timeout=20)
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr.strip())
+    return done.stdout.strip()
+
+
+def parse_windows(raw: str) -> list[dict]:
+    """Ordinary app windows (layer 0) big enough to film, front to back."""
+    return [w for w in json.loads(raw) if w.get('layer') == 0 and w['w'] >= 80 and w['h'] >= 80]
+
+
+def list_windows() -> list[dict]:
+    return parse_windows(_jxa(WINDOWS_JS))
+
+
+def list_screen_frames() -> list[dict]:
+    return json.loads(_jxa(SCREENS_JS))
+
+
+def region_for(windows: list[dict], screens: list[dict], margin: int = 16):
+    """(screen index, (x, y, w, h) in that screen's own pixels) around the windows.
+
+    Window bounds use top-left coordinates from the main screen's corner; NSScreen
+    frames use Cocoa's bottom-left ones, so each screen's top is flipped first.
+    """
+    main_h = screens[0]['h']
+    left = min(w['x'] for w in windows) - margin
+    top = min(w['y'] for w in windows) - margin
+    right = max(w['x'] + w['w'] for w in windows) + margin
+    bottom = max(w['y'] + w['h'] for w in windows) + margin
+    cx, cy = (left + right) / 2, (top + bottom) / 2
+    tops = [main_h - (s['y'] + s['h']) for s in screens]
+    index = next((i for i, s in enumerate(screens)
+                  if s['x'] <= cx < s['x'] + s['w'] and tops[i] <= cy < tops[i] + s['h']), 0)
+    s, stop = screens[index], tops[index]
+    left, right = max(left, s['x']), min(right, s['x'] + s['w'])
+    top, bottom = max(top, stop), min(bottom, stop + s['h'])
+    k = s['scale']
+    x, y = int((left - s['x']) * k) // 2 * 2, int((top - stop) * k) // 2 * 2
+    w = int((right - s['x']) * k) - x
+    h = int((bottom - stop) * k) - y
+    return index, (x, y, w // 2 * 2, h // 2 * 2)
+
+
+GUIDE_COLOUR = '0xE8A317'
+
+
+def guide_cmd(size: tuple[int, int], crop, out: Path) -> list[str]:
+    """A desktop picture: amber, lettered 'not recorded', with the recorded area in black."""
+    w, h = size
+    font = '/System/Library/Fonts/Supplemental/Arial.ttf'
+    step_x, step_y = max(w // 4, 400), max(h // 6, 200)
+    words = [f"drawtext=fontfile={font}:text='not recorded':fontsize={max(h // 36, 24)}"
+             f":fontcolor=black@0.35:x={x}:y={y}"
+             for y in range(step_y // 2, h, step_y) for x in range(step_x // 4, w, step_x)]
+    graph = ','.join(words)
+    if crop:
+        x, y, cw, ch = crop
+        graph += f',drawbox=x={x}:y={y}:w={cw}:h={ch}:color=black:t=fill'
+    return ['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c={GUIDE_COLOUR}:s={w}x{h}:d=1',
+            '-vf', graph, '-frames:v', '1', str(out)]
+
+
+def backup_path(lab: Path) -> Path:
+    return Path(lab) / '.wallpaper-backup.plist'
+
+
+def backup_wallpaper(lab: Path, store: Path | None = None) -> bool:
+    """Save macOS's wallpaper settings once; an earlier backup is the original and is kept."""
+    store = store or STORE
+    if backup_path(lab).exists():
+        return True
+    if not store.is_file():
+        return False
+    shutil.copy2(store, backup_path(lab))
+    return True
+
+
+def restore_wallpaper(lab: Path, store: Path | None = None, run=None) -> bool:
+    store = store or STORE
+    backup = backup_path(lab)
+    if not backup.is_file():
+        return False
+    shutil.copy2(backup, store)
+    backup.unlink()
+    try:  # the settings are back; restarting the agent only makes macOS show them now
+        (run or (lambda cmd: subprocess.run(cmd, capture_output=True, timeout=10)))(['killall', 'WallpaperAgent'])
+    except Exception:
+        print('The desktop picture settings are restored; it may take a log out to show.')
+    return True
 
 
 def _duration(path: Path) -> float:
@@ -99,6 +239,65 @@ def all_black(path: Path) -> bool:
     return total > 0 and black >= 0.95 * total
 
 
+def set_wallpaper(image: Path, screen: int) -> None:
+    if _jxa(SET_WALLPAPER_JS, str(image), str(screen)) != 'ok':
+        raise RuntimeError(f'macOS did not accept {image.name} as the desktop picture')
+
+
+def _window_label(w: dict) -> str:
+    return f"{w['app']}: {w['title']}" if w['title'] else w['app']
+
+
+def mark_area(ids: list[int]) -> int:
+    """Put the guide on the desktop picture, save a still of the area, and keep the area for recording."""
+    windows = {w['id']: w for w in list_windows()}
+    missing = [i for i in ids if i not in windows]
+    if missing:
+        print(f"No open window numbered {', '.join(map(str, missing))}. Run python capture.py --pick again; "
+              'numbers change when windows close.')
+        return 2
+    chosen = [windows[i] for i in ids]
+    frames = list_screen_frames()
+    screen, crop = region_for(chosen, frames)
+    devices = list_screens()
+    if screen >= len(devices):
+        print('FFmpeg cannot see the screen those windows are on. Run /cms-lab:init, or use Cmd-Shift-5.')
+        return 1
+    if not backup_wallpaper(LAB):
+        print('This macOS keeps its desktop picture where capture.py cannot save it, so the desktop is left '
+              'as it is. The area is still saved for the recording.')
+    else:
+        guides = LAB / 'frames'
+        guides.mkdir(exist_ok=True)
+        for i, f in enumerate(frames):
+            size = (int(f['w'] * f['scale']), int(f['h'] * f['scale']))
+            image = guides / f'.guide-screen{i}-{len(list(guides.glob(".guide-*")))}.png'
+            subprocess.run(guide_cmd(size, crop if i == screen else None, image), check=True)
+            set_wallpaper(image, i)
+    (LAB / REGION_FILE).write_text(json.dumps({'screen': screen, 'crop': list(crop),
+                                               'windows': [_window_label(w) for w in chosen]}))
+    preview = LAB / 'frames' / 'region-preview.png'
+    preview.parent.mkdir(exist_ok=True)
+    x, y, w, h = crop
+    try:
+        subprocess.run(['ffmpeg', '-hide_banner', '-v', 'error', '-y', '-f', 'avfoundation',
+                        '-pixel_format', 'nv12', '-i', f'{devices[screen][0]}:none', '-frames:v', '1',
+                        '-vf', f'crop={w}:{h}:{x}:{y}', str(preview)], timeout=20, capture_output=True)
+    except subprocess.TimeoutExpired:
+        pass
+    print(f"Marked the area around {', '.join(_window_label(w) for w in chosen)}: {w}x{h} pixels on "
+          f'{devices[screen][1]}.')
+    print('On the desktop, black is what will be recorded and amber is not. Keep what you film inside the '
+          'black, and anything private out of it; the area stays fixed while recording.')
+    if preview.is_file():
+        print(f'A still of exactly that area: frames/{preview.name}')
+    else:
+        print('No still could be taken. ' + PERMISSION_STEPS)
+    print('Record with: python capture.py --seconds 60 <name>. Put the desktop back without recording: '
+          'python capture.py --restore-desktop')
+    return 0
+
+
 def _set_aside(out: Path) -> None:
     """Rename a broken recording so it does not sit in clips/ looking like a take."""
     if out.is_file():
@@ -111,12 +310,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--seconds', type=int, default=60, help='how long to record (default 60)')
     parser.add_argument('--screen', type=int, help='which screen, by its number in --list')
     parser.add_argument('--list', action='store_true', help='list the screens and stop')
+    parser.add_argument('--pick', action='store_true', help='list the open windows and stop')
+    parser.add_argument('--windows', help='window numbers from --pick, such as 11,14: mark the area around them')
+    parser.add_argument('--restore-desktop', action='store_true', help='put the desktop picture back')
     args = parser.parse_args(argv)
 
     if platform_kind() != 'macos':
         print(WINDOWS_STEPS if platform_kind() == 'wsl' else
               'capture.py records the macOS desktop. On Linux use OBS Studio, or on Windows:\n\n' + WINDOWS_STEPS)
         return 2
+    if args.restore_desktop:
+        print('The desktop picture is back.' if restore_wallpaper(LAB) else 'Nothing to put back.')
+        (LAB / REGION_FILE).unlink(missing_ok=True)
+        return 0
+    if args.pick:
+        for w in list_windows():
+            print(f"{w['id']:>6}  {_window_label(w)}  ({int(w['w'])}x{int(w['h'])})")
+        print('Choose by number: python capture.py --windows <number>[,<number>]')
+        return 0
+    if args.windows:
+        try:
+            ids = [int(x) for x in args.windows.split(',') if x.strip()]
+        except ValueError:
+            print('Give window numbers from --pick, separated by commas, such as --windows 11,14')
+            return 2
+        return mark_area(ids)
     screens = list_screens()
     if not screens:
         print('FFmpeg found no screen to record. Run /cms-lab:init, or record with Cmd-Shift-5.')
@@ -125,21 +343,39 @@ def main(argv: list[str] | None = None) -> int:
         for number, (_, name) in enumerate(screens):
             print(f'--screen {number}: {name}')
         return 0 if args.list else 2
-    if args.screen is None and len(screens) > 1:
-        print('There is more than one screen. Pick one and run again with --screen:')
-        for number, (_, name) in enumerate(screens):
-            print(f'  --screen {number}: {name}')
-        return 2
-    number = args.screen or 0
-    if number >= len(screens):
+    region_file = LAB / REGION_FILE
+    crop = None
+    if region_file.is_file():
+        region = json.loads(region_file.read_text())
+        number, crop = region['screen'], tuple(region['crop'])
+        print(f"Recording only the marked area ({', '.join(region.get('windows', [])) or 'saved'}).")
+    else:
+        if args.screen is None and len(screens) > 1:
+            print('There is more than one screen. Pick one and run again with --screen, '
+                  'or mark windows with --pick and --windows:')
+            for n, (_, name) in enumerate(screens):
+                print(f'  --screen {n}: {name}')
+            return 2
+        number = args.screen or 0
+    if not 0 <= number < len(screens):
         print(f'There is no screen {number}; run python capture.py --list')
         return 2
-    index, name = screens[number]
+    try:
+        return _record(screens[number], args, crop)
+    finally:
+        if restore_wallpaper(LAB):
+            print('The desktop picture is back.')
+        region_file.unlink(missing_ok=True)
+
+
+def _record(device, args, crop) -> int:
+    index, name = device
     out = LAB / 'clips' / f'{args.name}.mov'
     out.parent.mkdir(exist_ok=True)
     print(f'Recording {name} for {args.seconds} seconds into clips/{out.name}. It stops by itself.', flush=True)
     try:
-        done = subprocess.run(capture_cmd(index, out, seconds=args.seconds), timeout=args.seconds + 30)
+        done = subprocess.run(capture_cmd(index, out, seconds=args.seconds, crop=crop),
+                              timeout=args.seconds + 30)
     except subprocess.TimeoutExpired:
         _set_aside(out)
         print(f'FFmpeg did not stop after {args.seconds} seconds and received no picture, so it was stopped. '

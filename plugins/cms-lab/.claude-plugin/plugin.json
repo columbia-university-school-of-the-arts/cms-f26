@@ -1,6 +1,6 @@
 {
   "name": "cms-lab",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "description": "The CMS lab: /cms-lab:init readies the machine once; projects such as /cms-lab:scene-detect then run in local folders under ~/cms-lab; /cms-lab:workflow turns a drawn workflow into one that runs, and /cms-lab:documentary films and edits the desktop documentary from screen recordings.",
   "author": {"name": "Behrang Garakani"},
   "license": "CC-BY-NC-SA-4.0",

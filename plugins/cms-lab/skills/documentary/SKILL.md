@@ -136,20 +136,41 @@ If a replay stops, `take.py` names the line and keeps the video up to there as
 ## Step 3: T3, record the desktop
 
 Tell the student: a take can film only a browser it drives. A desktop capture
-films everything on their screen, with the real pointer and clicks, which is
-how they will film Claude at work. It records for a set time and stops by
-itself.
+films their screen, with the real pointer and clicks, which is how they will
+film Claude at work. They choose the windows to film, and only the area
+around those windows is recorded, so the menu bar, the clock, the Dock, and
+the rest of the desktop stay out of the file. It records for a set time and
+stops by itself.
 
 Ask: what will be on screen? Suggest the Commons page beside this terminal,
 or their take open in an editor. Ask how long (one minute by default).
 
+Clear the screen first, together: turn on Do Not Disturb (Control Centre,
+Focus) so no notification slides in; close or minimise windows that are not
+in the shot, above all mail, messages, and a Finder window on their files.
+
 On macOS, before the first capture, tell them macOS may ask for Screen
 Recording permission for the app this session runs in, and that they must
-allow it, quit the app, and reopen it. Run `.venv/bin/python capture.py --list`
-first; with more than one screen, ask which. Then run
-`.venv/bin/python capture.py --screen <n> --seconds 60 desktop` with a timeout
-of two minutes, and tell them to start moving now. Inside WSL, give them the
-Windows steps under "Desktop capture" below instead and wait for the file.
+allow it, quit the app, and reopen it.
+
+1. Run `.venv/bin/python capture.py --pick`. It lists the open windows with a
+   number each. Show the list and ask which windows to film.
+2. Tell the student their desktop picture is about to change, then run
+   `.venv/bin/python capture.py --windows <numbers>`. It changes the desktop
+   picture on every screen: black is what will be recorded, and amber,
+   lettered "not recorded", is not. It also saves a still of exactly that
+   area as `frames/region-preview.png`; open it for them.
+3. Ask them to look at the desktop and the still: is everything they want
+   inside the black, and is anything private in it? The area is fixed once
+   recording starts, so a window moved out of it is cut off. If they want a
+   different area, run `--windows` again.
+4. Run `.venv/bin/python capture.py --seconds 60 desktop` with a timeout of
+   two minutes, and tell them to start now. When it ends, their own desktop
+   picture comes back by itself. If anything stops it early, run
+   `.venv/bin/python capture.py --restore-desktop`.
+
+Inside WSL, give them the Windows steps under "Desktop capture" below instead
+and wait for the file.
 
 Open the clip for them. Ask: what does this show that no script could?
 
@@ -198,18 +219,24 @@ the record leaves out?
 
 ## Step 7: R2, what your recording says about you
 
-Tell the student: you will read stills from their desktop capture the way a
-platform would, and they decide what to hide before posting.
+Tell the student: you will read their desktop capture the way a platform
+would, and they decide what to hide before posting.
 
-Run `.venv/bin/python render.py frames desktop.mov 0:05 0:20 0:40` (use the
-capture's real name and times inside its length), look at the stills, and
+Run `.venv/bin/python render.py sheet desktop.mov --every 3` (use the
+capture's real name; add `--in` and `--out` for the part of the clip the cut
+uses). It makes one image of stills every three seconds, each labelled with
+its time, so nothing that passes through is missed. Read the whole sheet and
 list everything you can infer about the person: names, apps, file paths, the
 time, the institution, what they research. Ask: what would you not post?
 
-For each thing they name, measure it on the still and add a Hide box to that
-shot's row, a little larger than the text. Render again and check the same
-moment in the new cut with `render.py frames out/<new cut>.mp4 <time>`. Show
-them the still and ask whether anything is still readable.
+For each thing they name, pull a full-size still at the time the sheet shows
+(`render.py frames desktop.mov <time>`), measure it, and add a Hide box to that
+shot's row, a little larger than the text. Before rendering, check the boxes
+with `render.py frames desktop.mov <time> --show-hide`, which outlines every
+Hide box in red; show the student and adjust until each box covers what it
+should. Render, then make a sheet of the new cut
+(`render.py sheet out/<new cut>.mp4 --every 3`) and ask whether anything is
+still readable.
 
 **Stop here.** Next is Step 8, posting the cut.
 
@@ -229,9 +256,13 @@ last section below).
 |---|---|
 | `.venv/bin/python take.py record <name> <url>` | Opens a browser and Playwright's recorder on the URL. Every click, typed word, and choice becomes a line of Python in `takes/<name>.py`, written live in the recorder's second window. Closing the browser ends the take. |
 | `.venv/bin/python take.py play <name> --labels` | Replays the take with video on, into `clips/<name>.webm`, at 1920x1080. A drawn pointer travels to each target, a ring marks each click, and `--labels` adds a caption for each action ("click: Metadata"). `--pause 800` slows it down. |
-| `.venv/bin/python capture.py --seconds 60 <name>` | Records the macOS desktop, pointer and clicks shown, into `clips/<name>.mov`. It stops by itself after the given seconds. |
+| `.venv/bin/python capture.py --pick` | Lists the open windows, each with a number. |
+| `.venv/bin/python capture.py --windows <n>,<n>` | Marks the area around those windows: the desktop picture turns black there and amber elsewhere, a still of the area goes to `frames/region-preview.png`, and the next capture records only that area. |
+| `.venv/bin/python capture.py --seconds 60 <name>` | Records the macOS desktop, pointer and clicks shown, into `clips/<name>.mov`, only the marked area if there is one. It stops by itself after the given seconds and puts the desktop picture back. |
+| `.venv/bin/python capture.py --restore-desktop` | Puts the desktop picture back, if a capture did not. |
 | `.venv/bin/python render.py` | Checks `cut.md`, lists every problem by row before rendering anything, then writes `out/cut-<date>-<time>.mp4`, its `.srt`, and `-share.mp4`, a 720p copy small enough to post. Earlier renders stay in `out/`. |
-| `.venv/bin/python render.py frames <clip> <time> [<time> ...]` | Saves stills from a clip in `clips/` into `frames/`, at the clip's own size. Give a path such as `out/cut-<date>-<time>.mp4` to take stills from a render. |
+| `.venv/bin/python render.py frames <clip> <time> [<time> ...]` | Saves stills from a clip in `clips/` into `frames/`, at the clip's own size. Give a path such as `out/cut-<date>-<time>.mp4` to take stills from a render. `--show-hide` outlines the clip's Hide boxes from `cut.md` in red. |
+| `.venv/bin/python render.py sheet <clip> --every 3` | One image of stills every three seconds, each labelled with its time, to check a whole shot. |
 
 `take.py record` holds the terminal until the student closes the browser. Run
 it in the background (`run_in_background`) and tell the student to close the
