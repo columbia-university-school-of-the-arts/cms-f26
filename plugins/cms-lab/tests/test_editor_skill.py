@@ -8,7 +8,7 @@ class EditorSkillTest(unittest.TestCase):
     def test_plugin_lists_the_skill(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
         self.assertIn("./skills/editor", manifest["skills"])
-        self.assertEqual(manifest["version"], "0.12.0")
+        self.assertEqual(manifest["version"], "0.12.1")
 
     def test_skill_name_and_steps(self):
         text = (PLUGIN / "skills" / "editor" / "SKILL.md").read_text()

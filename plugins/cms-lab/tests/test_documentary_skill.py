@@ -10,7 +10,7 @@ class DocumentarySkillTest(unittest.TestCase):
     def test_manifest(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
         self.assertIn("./skills/documentary", manifest["skills"])
-        self.assertEqual(manifest["version"], "0.12.0")
+        self.assertEqual(manifest["version"], "0.12.1")
 
     def test_skill_text(self):
         text = (SKILL / "SKILL.md").read_text()
@@ -20,6 +20,25 @@ class DocumentarySkillTest(unittest.TestCase):
                        "corpus/", "sources/", "-share.mp4", "never overwrite", "save_three"):
             self.assertIn(needle, text)
         self.assertNotIn("—", text)
+
+    def test_skill_is_a_guided_session(self):
+        text = (SKILL / "SKILL.md").read_text()
+        headings = ["## Start here", "## Step 1: T1", "## Step 2: T2", "## Step 3: T3",
+                    "## Step 4: T4", "## Step 5: T5", "## Step 6: R1", "## Step 7: R2",
+                    "## Step 8: Post", "## Reference"]
+        positions = [text.find(h) for h in headings]
+        self.assertNotIn(-1, positions, dict(zip(headings, positions)))
+        self.assertEqual(positions, sorted(positions))
+        # every step stops for the student before the next one
+        for i in range(1, 8):
+            body = text[positions[i]:positions[i + 1]]
+            self.assertIn("Stop here", body, headings[i])
+        start = text[positions[0]:positions[1]]
+        for needle in ("Where the student is", "resume", "Never run two steps"):
+            self.assertIn(needle, start)
+        t1 = text[positions[1]:positions[2]]
+        self.assertIn("two windows", t1)
+        self.assertIn("What will you search for", t1)
 
     def test_init_rows(self):
         rows = [l for l in (PLUGIN / "skills/init/references/tools.md").read_text().splitlines()
