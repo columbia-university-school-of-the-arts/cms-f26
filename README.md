@@ -169,6 +169,14 @@ contains the commands and dependencies. It runs locally on macOS or inside
 WSL, with Python, FFmpeg, a supported yt-dlp JavaScript runtime, and
 ImageMagick for students who choose to put text on screen.
 
+In Week 12 the same plugin films and edits your desktop documentary. Update it
+with `claude plugin update cms-lab@cms-f26`, run `/cms-lab:init` at home
+before class (it downloads a browser of about 150 MB), then run
+`/cms-lab:documentary`. The [skill](plugins/cms-lab/skills/documentary/SKILL.md)
+records browser takes by clicking and replays them with a visible pointer,
+records the macOS desktop, and renders your edit list, `cut.md`, into a
+captioned video. Everything stays in `~/cms-lab/documentary/` on your machine.
+
 ## Your fleet repository
 
 Your own repository is `cms-f26-fleet-<your-github-username>`, created for

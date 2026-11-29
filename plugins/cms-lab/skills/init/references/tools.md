@@ -23,6 +23,8 @@ in. A student without it follows the hub README's setup section first.
 | 7 | git identity | `git config --global user.email` prints an address | set from GitHub (see note) | same | every commit, inside WSL above all |
 | 8 | mpv | `mpv --version` | `brew install mpv` | `sudo apt install -y mpv` (see note) | frame-diff, to step forward and back one frame at a time |
 | 9 | yt-dlp 2026.10.26 or newer | `yt-dlp --version` prints 2026.10.26 or a later date (see note) | `brew install yt-dlp`, or `brew upgrade yt-dlp` if it is older | `sudo apt install -y pipx`, then `pipx install "yt-dlp[default]"`, or `pipx upgrade yt-dlp` if it is older | the Week 9 agent's `scripts/yt.py`, and the router's captions |
+| 12 | Documentary lab with Playwright | `~/cms-lab/documentary/.venv/bin/python -c "import playwright"` succeeds and `requirements.txt` there pins `playwright==1.65.2` | the documentary skill's first-run steps (see note) | same | /cms-lab:documentary |
+| 12 | Playwright's Chromium | `~/cms-lab/documentary/.venv/bin/python -m playwright install --dry-run chromium` names an install folder that exists | `.venv/bin/python -m playwright install chromium` in `~/cms-lab/documentary` (about 150 MB) | same; if it reports missing libraries, `sudo .venv/bin/python -m playwright install-deps chromium` first | takes, in /cms-lab:documentary |
 
 Notes on rows:
 
@@ -76,5 +78,11 @@ Notes on rows:
   has none, and upgrades with `.venv/bin/python -m pip install -U "yt-dlp[default]"`.
   The minimum rises whenever YouTube breaks an older release. Inside WSL,
   `pipx` puts it in `~/.local/bin`, which must be on `PATH`.
-- Python packages never go here. Each project installs its own into its own
+- **Documentary lab:** `init` sets it up by following the "First run" steps
+  in `skills/documentary/SKILL.md` exactly (copy the lab folder only if it is
+  missing, make its `.venv`, install `requirements.txt`, then Chromium), so
+  the two never disagree. Playwright is the one Python package with a row
+  here, because its browser download is large and belongs at home, before
+  the Week 12 session, and the lab is its only user.
+- Python packages never go here, apart from the documentary lab above. Each project installs its own into its own
   `.venv` under `~/cms-lab/<project>/`.
