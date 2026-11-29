@@ -198,10 +198,14 @@ def segment_cmd(shot: Shot, lab: Path, work: Path, index: int, font: str,
         cmd += ['-t', f'{span:g}', '-i', str(lab / 'clips' / shot.clip)]
         graph, current = '', '[0:v]'
         for i, (x, y, bw, bh) in enumerate(shot.hide):
-            r = max(1, min(20, min(bw, bh) // 4 - 1))
+            # A coarse mosaic: at most two rows of blocks across the box's short side,
+            # so even a box drawn tight around one line of text loses its letters.
+            block = max(15, min(bw, bh) // 2)
             graph += (f'{current}split[base{i}][tmp{i}];'
-                      f'[tmp{i}]crop={bw}:{bh}:{x}:{y},boxblur={r}:2[blur{i}];'
-                      f'[base{i}][blur{i}]overlay={x}:{y}[hid{i}];')
+                      f'[tmp{i}]crop={bw}:{bh}:{x}:{y},'
+                      f'scale={max(1, bw // block)}:{max(1, bh // block)}:flags=area,'
+                      f'scale={bw}:{bh}:flags=neighbor[mosaic{i}];'
+                      f'[base{i}][mosaic{i}]overlay={x}:{y}[hid{i}];')
             current = f'[hid{i}]'
         chain = [f'{current}scale={w}:{h}:force_original_aspect_ratio=decrease',
                  f'pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black',

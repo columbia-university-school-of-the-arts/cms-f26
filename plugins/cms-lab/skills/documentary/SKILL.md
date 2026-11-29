@@ -98,7 +98,8 @@ One row per shot, in the order the cut plays:
   its footage holds its last frame.
 - **Caption** is the text burned into the shot and written to the `.srt`.
 - **Hide** is optional: boxes `x,y,w,h` in the clip's own pixels, separated by
-  `;`, blurred for the whole shot. A Retina capture is about 2880 pixels wide,
+  `;`, covered for the whole shot with a coarse mosaic that leaves no letter
+  readable. Draw each box a little larger than what it hides. A Retina capture is about 2880 pixels wide,
   so measure on a still from `render.py frames`.
 
 Every shot is scaled to fit 1920x1080 at 30 frames a second, with black bars

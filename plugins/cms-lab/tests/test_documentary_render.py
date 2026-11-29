@@ -121,9 +121,16 @@ class CommandTest(unittest.TestCase):
     def test_segment_cmd_hide_before_scale(self):
         cmd = render.segment_cmd(shot(hide=[(10, 10, 100, 50)], t_out=4.0), self.lab, self.work, 0, 'f.ttf', None)
         graph = cmd[cmd.index('-filter_complex') + 1]
-        self.assertIn('boxblur', graph)
-        self.assertLess(graph.index('boxblur'), graph.index('scale=1920:1080:force_original_aspect_ratio=decrease'))
+        self.assertIn('flags=neighbor', graph)
+        self.assertLess(graph.index('flags=neighbor'), graph.index('scale=1920:1080:force_original_aspect_ratio=decrease'))
         self.assertIn('pad=1920:1080', graph)
+
+    def test_hide_is_a_coarse_mosaic_even_for_one_line_of_text(self):
+        # a box drawn tight around one line of text (30 px) must still lose its letters:
+        # shrink it to at most 2 rows of blocks, then enlarge with nearest-neighbour
+        cmd = render.segment_cmd(shot(hide=[(36, 36, 420, 30)], t_out=2.0), self.lab, self.work, 0, 'f.ttf', None)
+        graph = cmd[cmd.index('-filter_complex') + 1]
+        self.assertIn('crop=420:30:36:36,scale=28:2:flags=area,scale=420:30:flags=neighbor', graph)
 
     def test_segment_cmd_holds_for_long_narration(self):
         cmd = render.segment_cmd(shot(t_in=1.0, t_out=5.0), self.lab, self.work, 0, 'f.ttf', 6.5)
