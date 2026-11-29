@@ -9,13 +9,20 @@ Clip | In | Out | Narration | Caption | Hide (Hide is optional).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 import json
 import re
 import subprocess
+import sys
+import tempfile
+import textwrap
 
 HEADERS = ['clip', 'in', 'out', 'narration', 'caption', 'hide']
 FRAME = (1920, 1080)
+FPS = 30
+FONTS = ['/System/Library/Fonts/Supplemental/Arial.ttf',
+         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf']
 
 
 @dataclass
@@ -143,3 +150,165 @@ def check_cut(shots: list[Shot], lab: Path, probe=probe_duration, size=probe_siz
                 if bw <= 0 or bh <= 0 or x + bw > w or y + bh > h:
                     errors.append(f'{r}: Hide box {x},{y},{bw},{bh} lies outside the {w}x{h} frame')
     return errors
+
+
+def find_font(explicit: str | None = None) -> str:
+    for candidate in ([explicit] if explicit else []) + FONTS:
+        if Path(candidate).is_file():
+            return candidate
+    raise FileNotFoundError('no font found for captions; looked for ' + ' and '.join(FONTS)
+                            + ' (pass --font PATH)')
+
+
+def _esc(value: str) -> str:
+    """Escape a path for use as a filter option value."""
+    return value.replace('\\', '\\\\').replace(':', '\\:').replace("'", "\\'")
+
+
+def _drawtext(font: str, textfile: Path, size: int, y: str) -> str:
+    return (f"drawtext=fontfile={_esc(font)}:textfile={_esc(str(textfile))}:expansion=none"
+            f":fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=16"
+            f":line_spacing=8:x=(w-text_w)/2:y={y}")
+
+
+def _span(shot: Shot, lab: Path) -> float:
+    if shot.title is not None:
+        return shot.t_out or 0.0
+    end = shot.t_out if shot.t_out is not None else probe_duration(lab / 'clips' / shot.clip)
+    return end - (shot.t_in or 0.0)
+
+
+def segment_cmd(shot: Shot, lab: Path, work: Path, index: int, font: str,
+                narration_s: float | None) -> list[str]:
+    """One FFmpeg command that renders this shot to work/seg-NNN.mp4."""
+    w, h = FRAME
+    span = _span(shot, lab)
+    total = max(span, narration_s or 0.0)
+    cmd = ['ffmpeg', '-v', 'error', '-y']
+    if shot.title is not None:
+        title_file = work / f'title-{index:03d}.txt'
+        title_file.write_text(textwrap.fill(shot.title, 36), encoding='utf-8')
+        cmd += ['-f', 'lavfi', '-i', f'color=c=black:s={w}x{h}:r={FPS}:d={span:g}']
+        chain = [f'[0:v]format=yuv420p', _drawtext(font, title_file, 72, '(h-text_h)/2')]
+        graph = ''
+        current = None
+    else:
+        if shot.t_in:
+            cmd += ['-ss', f'{shot.t_in:g}']
+        cmd += ['-t', f'{span:g}', '-i', str(lab / 'clips' / shot.clip)]
+        graph, current = '', '[0:v]'
+        for i, (x, y, bw, bh) in enumerate(shot.hide):
+            r = max(1, min(20, min(bw, bh) // 4 - 1))
+            graph += (f'{current}split[base{i}][tmp{i}];'
+                      f'[tmp{i}]crop={bw}:{bh}:{x}:{y},boxblur={r}:2[blur{i}];'
+                      f'[base{i}][blur{i}]overlay={x}:{y}[hid{i}];')
+            current = f'[hid{i}]'
+        chain = [f'{current}scale={w}:{h}:force_original_aspect_ratio=decrease',
+                 f'pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black',
+                 f'fps={FPS}', 'setsar=1', 'format=yuv420p']
+    if total - span > 0.001:
+        chain.append(f'tpad=stop_mode=clone:stop_duration={total - span:g}')
+    if shot.caption:
+        cap_file = work / f'cap-{index:03d}.txt'
+        cap_file.write_text(textwrap.fill(shot.caption, 60) if len(shot.caption) > 60 else shot.caption,
+                            encoding='utf-8')
+        chain.append(_drawtext(font, cap_file, 42, 'h-text_h-60'))
+    graph += ','.join(chain) + '[v]'
+    if shot.narration:
+        cmd += ['-i', str(_narration_path(lab, shot.narration))]
+    else:
+        cmd += ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
+    graph += ';[1:a]aresample=48000,apad[a]'
+    cmd += ['-filter_complex', graph, '-map', '[v]', '-map', '[a]', '-t', f'{total:g}',
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', str(FPS),
+            '-c:a', 'aac', '-ar', '48000', '-ac', '2', str(work / f'seg-{index:03d}.mp4')]
+    return cmd
+
+
+def _stamp(t: float) -> str:
+    ms = round(t * 1000)
+    return f'{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}'
+
+
+def srt(shots_with_lengths: list[tuple[Shot, float]]) -> str:
+    cues, start = [], 0.0
+    for shot, length in shots_with_lengths:
+        if shot.caption:
+            cues.append(f'{len(cues) + 1}\n{_stamp(start)} --> {_stamp(start + length)}\n{shot.caption}\n')
+        start += length
+    return '\n'.join(cues)
+
+
+def render(lab: Path, font: str | None = None, now: datetime | None = None) -> Path:
+    lab = Path(lab)
+    try:
+        shots = parse_cut((lab / 'cut.md').read_text(encoding='utf-8'))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f'cut.md: {e}')
+    errors = check_cut(shots, lab)
+    if errors:
+        raise SystemExit('cut.md has problems; nothing was rendered:\n' + '\n'.join(errors))
+    font = find_font(font)
+    stamp = (now or datetime.now()).strftime('%Y%m%d-%H%M%S')
+    out_dir = lab / 'out'
+    out_dir.mkdir(exist_ok=True)
+    video = out_dir / f'cut-{stamp}.mp4'
+    lengths = []
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        listing = []
+        for i, shot in enumerate(shots):
+            narr = probe_duration(_narration_path(lab, shot.narration)) if shot.narration else None
+            lengths.append((shot, max(_span(shot, lab), narr or 0.0)))
+            print(f'shot {shot.row} of {len(shots)}', flush=True)
+            subprocess.run(segment_cmd(shot, lab, work, i, font, narr), check=True)
+            listing.append(f"file '{work / f'seg-{i:03d}.mp4'}'")
+        (work / 'list.txt').write_text('\n'.join(listing) + '\n', encoding='utf-8')
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(work / 'list.txt'),
+                        '-c', 'copy', '-movflags', '+faststart', str(video)], check=True)
+    video.with_suffix('.srt').write_text(srt(lengths), encoding='utf-8')
+    share = out_dir / f'cut-{stamp}-share.mp4'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(video), '-vf', 'scale=1280:720',
+                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p',
+                    '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', str(share)], check=True)
+    return video
+
+
+def extract_frames(lab: Path, clip: str, times: list[str]) -> list[Path]:
+    lab = Path(lab)
+    source = lab / 'clips' / clip
+    if not source.is_file():
+        raise SystemExit(f'{clip} is not in clips/')
+    (lab / 'frames').mkdir(exist_ok=True)
+    paths = []
+    for text in times:
+        t = parse_time(text) or 0.0
+        out = lab / 'frames' / f'{source.stem}-{int(t // 60)}m{int(t % 60):02d}s.png'
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{t:g}', '-i', str(source),
+                        '-frames:v', '1', str(out)], check=True)
+        paths.append(out)
+    return paths
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    lab = Path(__file__).resolve().parent
+    if argv[:1] == ['frames']:
+        if len(argv) < 3:
+            print('usage: python render.py frames <clip> <time> [<time> ...]')
+            return 2
+        for p in extract_frames(lab, argv[1], argv[2:]):
+            print(p.relative_to(lab))
+        return 0
+    font = None
+    if argv[:1] == ['--font'] and len(argv) > 1:
+        font = argv[1]
+    video = render(lab, font=font)
+    size_mb = video.with_name(video.stem + '-share.mp4').stat().st_size / 1e6
+    print(f'{video.relative_to(lab)}\n{video.with_suffix(".srt").relative_to(lab)}\n'
+          f'{video.stem}-share.mp4 ({size_mb:.1f} MB, the one to post)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

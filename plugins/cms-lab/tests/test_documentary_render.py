@@ -93,5 +93,84 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(errors[0].startswith('row 1'), errors)
 
 
+def shot(**kw):
+    base = dict(row=1, clip='a.mp4', title=None, t_in=None, t_out=None,
+                narration=None, caption='', hide=[])
+    base.update(kw)
+    return render.Shot(**base)
+
+
+def ff(*args):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', *args], check=True)
+
+
+class CommandTest(unittest.TestCase):
+    def setUp(self):
+        self.lab = lab_dir()
+        self.work = Path(tempfile.mkdtemp())
+
+    def test_segment_cmd_reads_caption_from_file(self):
+        caption = "Claude's 50% guess: 'wrong'"
+        cmd = render.segment_cmd(shot(caption=caption, t_out=4.0), self.lab, self.work, 0, 'font.ttf', None)
+        joined = ' '.join(cmd)
+        self.assertIn('textfile=', joined)
+        self.assertNotIn(caption, joined)
+        self.assertEqual((self.work / 'cap-000.txt').read_text(encoding='utf-8'), caption)
+        self.assertEqual(cmd[-1], str(self.work / 'seg-000.mp4'))
+
+    def test_segment_cmd_hide_before_scale(self):
+        cmd = render.segment_cmd(shot(hide=[(10, 10, 100, 50)], t_out=4.0), self.lab, self.work, 0, 'f.ttf', None)
+        graph = cmd[cmd.index('-filter_complex') + 1]
+        self.assertIn('boxblur', graph)
+        self.assertLess(graph.index('boxblur'), graph.index('scale=1920:1080:force_original_aspect_ratio=decrease'))
+        self.assertIn('pad=1920:1080', graph)
+
+    def test_segment_cmd_holds_for_long_narration(self):
+        cmd = render.segment_cmd(shot(t_in=1.0, t_out=5.0), self.lab, self.work, 0, 'f.ttf', 6.5)
+        graph = cmd[cmd.index('-filter_complex') + 1]
+        self.assertIn('tpad=stop_mode=clone:stop_duration=2.5', graph)
+
+    def test_srt_times(self):
+        text = render.srt([(shot(caption='A'), 3.0), (shot(caption=''), 2.0), (shot(caption='B'), 12.0)])
+        self.assertIn('1\n00:00:00,000 --> 00:00:03,000\nA\n', text)
+        self.assertIn('2\n00:00:05,000 --> 00:00:17,000\nB\n', text)
+        self.assertEqual(text.count('-->'), 2)
+
+
+@unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg')
+class RenderTest(unittest.TestCase):
+    def setUp(self):
+        self.lab = lab_dir()
+        ff('-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30:duration=4', '-pix_fmt', 'yuv420p', str(self.lab / 'clips/a.mp4'))
+        ff('-f', 'lavfi', '-i', 'testsrc=size=1920x1080:rate=30:duration=3', '-pix_fmt', 'yuv420p', str(self.lab / 'clips/b.mp4'))
+
+    def test_render_end_to_end(self):
+        (self.lab / 'cut.md').write_text(table(
+            '| title: What a file page keeps | | 0:02 | | | |',
+            '| a.mp4 | 0:01 | 0:03 | | | 10,10,200,100 |',
+            "| b.mp4 | | | | Claude's 50% guess: 'wrong' | |",
+        ))
+        out = render.render(self.lab, now=datetime(2026, 12, 2, 19, 30))
+        self.assertEqual(out, self.lab / 'out/cut-20261202-193000.mp4')
+        self.assertAlmostEqual(render.probe_duration(out), 7.0, delta=0.2)
+        self.assertEqual(render.probe_size(out), (1920, 1080))
+        share = self.lab / 'out/cut-20261202-193000-share.mp4'
+        self.assertEqual(render.probe_size(share), (1280, 720))
+        self.assertTrue((self.lab / 'out/cut-20261202-193000.srt').is_file())
+
+    def test_render_refuses_bad_cut(self):
+        (self.lab / 'cut.md').write_text(table('| gone.mp4 | | | | | |'))
+        with self.assertRaises(SystemExit) as cm:
+            render.render(self.lab)
+        self.assertIn('row 1', str(cm.exception.code))
+        self.assertEqual(list((self.lab / 'out').iterdir()), [])
+
+    def test_extract_frames(self):
+        paths = render.extract_frames(self.lab, 'b.mp4', ['0:01', '0:02'])
+        self.assertEqual([p.name for p in paths], ['b-0m01s.png', 'b-0m02s.png'])
+        for p in paths:
+            self.assertEqual(render.probe_size(p), (1920, 1080))
+
+
 if __name__ == '__main__':
     unittest.main()
