@@ -117,6 +117,21 @@ class PlayTest(unittest.TestCase):
         self.assertTrue(clip.is_file())
         self.assertEqual(sorted(p.name for p in (lab / 'clips').iterdir()), ['pop.webm'])
 
+    def test_failed_take_keeps_partial_clip(self):
+        lab = lab_dir()
+        self.write_take(lab, 'bad', '\n'.join([
+            '    page.set_default_timeout(1500)',
+            '    page.get_by_role("button", name="Go").click()',
+            '    page.get_by_role("button", name="Nowhere").click()',
+        ]))
+        with self.assertRaises(SystemExit) as cm:
+            take.play('bad', lab, headless=True)
+        message = str(cm.exception.code)
+        self.assertIn('Nowhere', message)
+        self.assertIn('bad.failed.webm', message)
+        self.assertTrue((lab / 'clips/bad.failed.webm').is_file())
+        self.assertFalse((lab / 'clips/bad.webm').exists())
+
     def test_save_three(self):
         from playwright.sync_api import sync_playwright
         lab = lab_dir()

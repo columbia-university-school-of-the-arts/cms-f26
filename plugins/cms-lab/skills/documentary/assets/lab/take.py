@@ -55,9 +55,22 @@ def _describe(locator, action: str, args: tuple) -> str:
 def _patches(video_dir: Path, labels: bool, headless: bool, pause_ms: int):
     """Return (install, undo) for the Playwright patches used during a replay."""
     from playwright.sync_api import Browser, BrowserType, Locator
+    from playwright.sync_api._context_manager import PlaywrightContextManager
 
     pointer = str(LAB / 'pointer.js')
     saved = {}
+    opened = []
+
+    def exit_(self, exc_type, exc, tb):
+        # A take that fails part way: close its contexts while Playwright is still
+        # running, so the video up to the failure is written out.
+        if exc_type is not None:
+            for context in opened:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+        return saved['exit'](self, exc_type, exc, tb)
 
     def launch(self, *args, **kwargs):
         if headless:
@@ -74,6 +87,7 @@ def _patches(video_dir: Path, labels: bool, headless: bool, pause_ms: int):
     def new_context(self, *args, **kwargs):
         context = saved['new_context'](self, *args, **video_kwargs(kwargs))
         context.add_init_script(path=pointer)
+        opened.append(context)
         return context
 
     def new_page(self, *args, **kwargs):
@@ -104,6 +118,8 @@ def _patches(video_dir: Path, labels: bool, headless: bool, pause_ms: int):
         saved['launch'] = BrowserType.launch
         saved['new_context'] = Browser.new_context
         saved['new_page'] = Browser.new_page
+        saved['exit'] = PlaywrightContextManager.__exit__
+        PlaywrightContextManager.__exit__ = exit_
         BrowserType.launch = launch
         Browser.new_context = new_context
         Browser.new_page = new_page
@@ -116,15 +132,19 @@ def _patches(video_dir: Path, labels: bool, headless: bool, pause_ms: int):
         BrowserType.launch = saved['launch']
         Browser.new_context = saved['new_context']
         Browser.new_page = saved['new_page']
+        PlaywrightContextManager.__exit__ = saved['exit']
         for action in ACTIONS:
             setattr(Locator, action, saved[action])
 
     return install, undo
 
 
-def _keep_longest(video_dir: Path, dest: Path) -> Path:
+def _keep_longest(video_dir: Path, dest: Path, required: bool = True) -> Path | None:
     videos = sorted(video_dir.glob('*.webm'), key=lambda p: p.stat().st_size, reverse=True)
+    videos = [v for v in videos if v.stat().st_size > 0]
     if not videos:
+        if not required:
+            return None
         raise SystemExit('the take ran but recorded no video; does it open a page with context.new_page()?')
     dest.parent.mkdir(parents=True, exist_ok=True)
     # Playwright's WebM has no duration in its header; a copy through FFmpeg writes one.
@@ -147,10 +167,28 @@ def play(name: str, lab: Path, labels: bool = False, headless: bool = False, pau
         sys.path.insert(0, str(LAB))
         try:
             runpy.run_path(str(script), run_name='__main__')
+        except Exception as error:
+            failed = _keep_longest(Path(tmp), lab / 'clips' / f'{name}.failed.webm', required=False)
+            raise SystemExit(_failure(error, script, failed, lab)) from None
         finally:
             sys.path.remove(str(LAB))
             undo()
         return _keep_longest(Path(tmp), lab / 'clips' / f'{name}.webm')
+
+
+def _failure(error: Exception, script: Path, failed: Path | None, lab: Path) -> str:
+    line = None
+    tb = error.__traceback__
+    while tb is not None:
+        if Path(tb.tb_frame.f_code.co_filename).resolve() == script.resolve():
+            line = tb.tb_lineno
+        tb = tb.tb_next
+    where = f'line {line} of takes/{script.name}' if line else f'takes/{script.name}'
+    text = '\n'.join(str(error).strip().splitlines()[:3])
+    lines = [f'The take stopped at {where}: {text}']
+    if failed:
+        lines.append(f'The video up to that point is clips/{failed.name}.')
+    return '\n'.join(lines)
 
 
 def _text(page, selector: str) -> str | None:
