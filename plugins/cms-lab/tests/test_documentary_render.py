@@ -83,6 +83,27 @@ class CheckTest(unittest.TestCase):
             self.assertTrue(e.startswith('row '), e)
         self.assertTrue(any('10.0' in e and e.startswith('row 3') for e in errors), errors)
 
+    def test_unreadable_clip_is_a_row_error_and_later_rows_are_checked(self):
+        def probe(path):
+            if path.name == 'a.webm':
+                raise subprocess.CalledProcessError(1, 'ffprobe')
+            return 10.0
+        (self.lab / 'clips/b.webm').write_bytes(b'x')
+        errors = render.check_cut(render.parse_cut(table(
+            '| a.webm | | | | | |',
+            '| b.webm | 0:00 | 0:12 | | | |',
+        )), self.lab, probe=probe, size=lambda p: (1920, 1080))
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(errors[0].startswith('row 1') and 'could not be read' in errors[0], errors)
+        self.assertTrue(errors[1].startswith('row 2'), errors)
+
+    def test_unreadable_narration_is_a_row_error(self):
+        (self.lab / 'narration/01.m4a').write_bytes(b'not audio')
+        errors = render.check_cut(render.parse_cut(table('| title: Hi | | 0:02 | 01.m4a | | |')),
+                                  self.lab, probe=render.probe_duration, size=lambda p: (1920, 1080))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn('could not be read', errors[0])
+
     def test_title_needs_length(self):
         errors = self.check(table('| title: Hello | | | | | |'))
         self.assertEqual(len(errors), 1, errors)
@@ -171,6 +192,26 @@ class RenderTest(unittest.TestCase):
             render.render(self.lab)
         self.assertIn('row 1', str(cm.exception.code))
         self.assertEqual(list((self.lab / 'out').iterdir()), [])
+
+    def test_probe_duration_without_container_duration(self):
+        # a WebM streamed by a browser can carry no duration in its container
+        clip = self.lab / 'clips/stream.webm'
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=30:d=2',
+                        '-c:v', 'libvpx', '-f', 'webm', '-live', '1', 'pipe:1'],
+                       stdout=clip.open('wb'), check=True)
+        self.assertAlmostEqual(render.probe_duration(clip), 2.0, delta=0.2)
+
+    def test_extract_frames_past_the_end_is_an_error(self):
+        with self.assertRaises(SystemExit) as cm:
+            render.extract_frames(self.lab, 'b.mp4', ['0:09'])
+        self.assertIn('3.0', str(cm.exception.code))
+
+    def test_extract_frames_from_a_render(self):
+        paths = render.extract_frames(self.lab, 'b.mp4', ['0:01'])
+        (self.lab / 'out/cut-x.mp4').write_bytes((self.lab / 'clips/b.mp4').read_bytes())
+        again = render.extract_frames(self.lab, 'out/cut-x.mp4', ['0:01'])
+        self.assertEqual(again[0].name, 'cut-x-0m01s.png')
+        self.assertTrue(again[0].is_file())
 
     def test_extract_frames(self):
         paths = render.extract_frames(self.lab, 'b.mp4', ['0:01', '0:02'])

@@ -99,6 +99,12 @@ def all_black(path: Path) -> bool:
     return total > 0 and black >= 0.95 * total
 
 
+def _set_aside(out: Path) -> None:
+    """Rename a broken recording so it does not sit in clips/ looking like a take."""
+    if out.is_file():
+        out.rename(out.with_name(f'{out.stem}.failed.mov'))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='capture.py', description='Record the desktop into clips/.')
     parser.add_argument('name', nargs='?', help='the clip name, saved as clips/<name>.mov')
@@ -135,10 +141,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         done = subprocess.run(capture_cmd(index, out, seconds=args.seconds), timeout=args.seconds + 30)
     except subprocess.TimeoutExpired:
+        _set_aside(out)
         print(f'FFmpeg did not stop after {args.seconds} seconds and received no picture, so it was stopped. '
               'On macOS this usually means the same thing as a black recording:\n\n' + PERMISSION_STEPS)
         return 1
     if done.returncode != 0 or not out.is_file():
+        _set_aside(out)
         print('The recording failed. ' + PERMISSION_STEPS)
         return 1
     if all_black(out):

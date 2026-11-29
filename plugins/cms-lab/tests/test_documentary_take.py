@@ -29,6 +29,7 @@ SITE = """<!doctype html><html><body style="font:24px sans-serif">
 <button onclick="document.getElementById('out').textContent='clicked'">Go</button>
 <button onclick="window.open('second.html')">Open</button>
 <a href="#more">More</a><p id="out"></p>
+<input type="password" aria-label="Password">
 <div style="display:none"><table id="mw_metadata"><tr><th>Camera</th><td>Nikon D90</td></tr>
 <tr><th>ISO speed rating</th><td>500</td></tr></table></div>
 <div id="mw-normal-catlinks">Categories: <ul><li><a href="#">Dodge Hall</a></li><li><a href="#">2023</a></li></ul></div>
@@ -72,7 +73,7 @@ class CommandTest(unittest.TestCase):
         lab = Path(tempfile.mkdtemp())
         self.assertEqual(take.record_cmd('commons', 'https://commons.wikimedia.org', lab), [
             sys.executable, '-m', 'playwright', 'codegen', '--target', 'python',
-            '-o', str(lab / 'takes' / 'commons.py'), '--viewport-size', '1920,1080',
+            '-o', str(lab / 'takes' / 'commons.py'), '--viewport-size', '1280,800',
             'https://commons.wikimedia.org'])
         (lab / '.auth').mkdir()
         (lab / '.auth/state.json').write_text('{}')
@@ -121,6 +122,18 @@ class PlayTest(unittest.TestCase):
         clip = take.play('pop', lab, headless=True)
         self.assertTrue(clip.is_file())
         self.assertEqual(sorted(p.name for p in (lab / 'clips').iterdir()), ['pop.webm'])
+
+    def test_password_label_is_hidden(self):
+        lab = lab_dir()
+        self.write_take(lab, 'pw', '\n'.join([
+            '    page.get_by_label("Password").fill("hunter2-secret")',
+            '    from pathlib import Path',
+            f'    Path({str(lab / "labels.txt")!r}).write_text(page.locator("#cms-label").text_content())',
+        ]))
+        take.play('pw', lab, labels=True, headless=True)
+        text = (lab / 'labels.txt').read_text()
+        self.assertIn('type: (hidden)', text)
+        self.assertNotIn('hunter2', text)
 
     def test_failed_take_keeps_partial_clip(self):
         lab = lab_dir()

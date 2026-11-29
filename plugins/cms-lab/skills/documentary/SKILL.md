@@ -62,7 +62,7 @@ Run every script with `.venv/bin/python` from `~/cms-lab/documentary`.
 | `.venv/bin/python take.py play <name> --labels` | Replays the take with video on, into `clips/<name>.webm`, at 1920x1080. A drawn pointer travels to each target, a ring marks each click, and `--labels` adds a caption for each action ("click: Metadata"). `--pause 800` slows it down. |
 | `.venv/bin/python capture.py --seconds 60 <name>` | Records the macOS desktop, pointer and clicks shown, into `clips/<name>.mov`. It stops by itself after the given seconds. |
 | `.venv/bin/python render.py` | Checks `cut.md`, lists every problem by row before rendering anything, then writes `out/cut-<date>-<time>.mp4`, its `.srt`, and `-share.mp4`, a 720p copy small enough to post. Earlier renders stay in `out/`. |
-| `.venv/bin/python render.py frames <clip> <time> [<time> ...]` | Saves stills from a clip into `frames/`, at the clip's own size. |
+| `.venv/bin/python render.py frames <clip> <time> [<time> ...]` | Saves stills from a clip in `clips/` into `frames/`, at the clip's own size. Give a path such as `out/cut-<date>-<time>.mp4` to take stills from a render. |
 
 `take.py record` holds the terminal until the student closes the browser. Run
 it in the background (`run_in_background`) and tell the student to close the
@@ -74,6 +74,11 @@ A take is an ordinary Python script, so the student changes it as text and
 plays it again: a different search word, or `page.wait_for_timeout(3000)` to
 hold a shot for three seconds. A take is code. Read a take someone else wrote
 before playing it.
+
+The recorder's window is 1280x800 so it fits a laptop screen; `play` always
+films at 1920x1080. With `--labels`, typing into a password field shows
+"type: (hidden)". Never sign in inside a take: the recorder writes whatever is
+typed, a password included, into `takes/<name>.py`.
 
 A site behind a sign-in needs a saved session:
 `.venv/bin/python take.py login <url>` opens a browser to sign in, and the
@@ -186,8 +191,9 @@ capture with `render.py frames desktop.mov 0:05 0:20 0:40`, then read them as
 a platform would when the student asks: every name, app, file path, time,
 institution, and research subject the frames give away. The student decides
 what stays private; add a Hide box for each choice to that shot's row,
-measured on the still, render again, and pull the same frame from the new
-render to check it.
+measured on the still, render again, and check the new render with
+`render.py frames out/cut-<date>-<time>.mp4 <time>`, where the time is the
+moment in the cut, which differs from the time in the clip.
 
 ## Posting
 

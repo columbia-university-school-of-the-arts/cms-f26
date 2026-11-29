@@ -41,16 +41,23 @@ class CaptureTest(unittest.TestCase):
         out = io.StringIO()
         tmp = Path(tempfile.mkdtemp())
         stuck = subprocess.TimeoutExpired(cmd='ffmpeg', timeout=50)
+
+        def hang(*args, **kwargs):
+            (tmp / 'clips' / 'demo.mov').write_bytes(b'truncated')
+            raise stuck
         with mock.patch.object(capture, 'platform_kind', return_value='macos'), \
                 mock.patch.object(capture, 'list_screens', return_value=[(1, 'Capture screen 0')]), \
                 mock.patch.object(capture, 'LAB', tmp), \
-                mock.patch.object(capture.subprocess, 'run', side_effect=stuck) as run, \
+                mock.patch.object(capture.subprocess, 'run', side_effect=hang) as run, \
                 contextlib.redirect_stdout(out):
             code = capture.main(['--seconds', '20', 'demo'])
         self.assertEqual(code, 1)
         self.assertEqual(run.call_args.kwargs['timeout'], 50)
         self.assertIn('did not stop', out.getvalue())
         self.assertIn('Screen & System Audio Recording', out.getvalue())
+        # the broken file must not sit in clips/ looking like a take
+        self.assertFalse((tmp / 'clips' / 'demo.mov').exists())
+        self.assertTrue((tmp / 'clips' / 'demo.failed.mov').exists())
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'needs ffmpeg')
     def test_all_black(self):

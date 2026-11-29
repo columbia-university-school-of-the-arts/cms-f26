@@ -22,7 +22,12 @@ SIZE = (1920, 1080)
 ACTIONS = ('click', 'dblclick', 'fill', 'press', 'check', 'uncheck', 'select_option')
 
 
-def record_cmd(name: str, url: str, lab: Path, size=SIZE) -> list[str]:
+# Recording happens in a visible window, which must fit a 13-inch laptop
+# screen; replay always films at SIZE.
+RECORD_SIZE = (1280, 800)
+
+
+def record_cmd(name: str, url: str, lab: Path, size=RECORD_SIZE) -> list[str]:
     cmd = [sys.executable, '-m', 'playwright', 'codegen', '--target', 'python',
            '-o', str(Path(lab) / 'takes' / f'{name}.py'), '--viewport-size', f'{size[0]},{size[1]}']
     state = Path(lab) / '.auth' / 'state.json'
@@ -38,7 +43,13 @@ def login_cmd(url: str, lab: Path) -> list[str]:
 
 def _describe(locator, action: str, args: tuple) -> str:
     if action == 'fill' and args:
-        return f'type: {args[0]}'[:60]
+        try:
+            secret = locator.evaluate(
+                "el => el.type === 'password' || /password|one-time-code/i.test(el.autocomplete || '')",
+                timeout=2000)
+        except Exception:
+            secret = True  # when in doubt, never put typed text on screen
+        return 'type: (hidden)' if secret else f'type: {args[0]}'[:60]
     if action == 'press' and args:
         return f'press: {args[0]}'
     try:

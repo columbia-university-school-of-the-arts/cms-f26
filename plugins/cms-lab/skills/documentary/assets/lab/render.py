@@ -100,9 +100,23 @@ def parse_cut(text: str) -> list[Shot]:
 
 
 def probe_duration(path: Path) -> float:
-    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration:stream=duration',
                           '-of', 'json', str(path)], capture_output=True, text=True, check=True)
-    return float(json.loads(out.stdout)['format']['duration'])
+    info = json.loads(out.stdout)
+    for value in [info.get('format', {}).get('duration')] + [st.get('duration') for st in info.get('streams', [])]:
+        if value not in (None, 'N/A'):
+            return float(value)
+    # A WebM streamed by a browser can carry no duration at all: read the packets.
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'packet=pts_time,duration_time',
+                          '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True)
+    end = 0.0
+    for line in out.stdout.splitlines():
+        parts = [float(x) for x in line.split(',') if x not in ('', 'N/A')]
+        if parts:
+            end = max(end, sum(parts))
+    if end <= 0:
+        raise ValueError(f'{path.name} has no duration')
+    return end
 
 
 def probe_size(path: Path) -> tuple[int, int]:
@@ -125,8 +139,15 @@ def check_cut(shots: list[Shot], lab: Path, probe=probe_duration, size=probe_siz
         errors.append('cut.md has no rows')
     for s in shots:
         r = f'row {s.row}'
-        if s.narration and not _narration_path(lab, s.narration).is_file():
-            errors.append(f'{r}: narration file {s.narration} is not in narration/')
+        if s.narration:
+            narration = _narration_path(lab, s.narration)
+            if not narration.is_file():
+                errors.append(f'{r}: narration file {s.narration} is not in narration/')
+            else:
+                try:
+                    probe(narration)
+                except (subprocess.CalledProcessError, ValueError, KeyError, OSError):
+                    errors.append(f'{r}: narration file {s.narration} could not be read as audio')
         if s.title is not None:
             if not s.t_out:
                 errors.append(f'{r}: a title card needs its length in Out, for example 0:03')
@@ -140,12 +161,21 @@ def check_cut(shots: list[Shot], lab: Path, probe=probe_duration, size=probe_siz
             continue
         if s.t_in is not None and s.t_out is not None and s.t_in >= s.t_out:
             errors.append(f'{r}: In ({s.t_in:g} s) must be before Out ({s.t_out:g} s)')
-        length = probe(path)
+        try:
+            length = probe(path)
+        except (subprocess.CalledProcessError, ValueError, KeyError, OSError):
+            errors.append(f'{r}: {s.clip} could not be read as a video (a recording cut off part way, '
+                          'or a file still copying?)')
+            continue
         for name, t in (('In', s.t_in), ('Out', s.t_out)):
             if t is not None and t > length + 0.05:
                 errors.append(f'{r}: {name} is {t:g} s but {s.clip} is only {length:.1f} s long')
         if s.hide:
-            w, h = size(path)
+            try:
+                w, h = size(path)
+            except (subprocess.CalledProcessError, ValueError, KeyError, IndexError, OSError):
+                errors.append(f'{r}: {s.clip} has no picture to measure Hide boxes against')
+                continue
             for (x, y, bw, bh) in s.hide:
                 if bw <= 0 or bh <= 0 or x + bw > w or y + bh > h:
                     errors.append(f'{r}: Hide box {x},{y},{bw},{bh} lies outside the {w}x{h} frame')
@@ -279,17 +309,24 @@ def render(lab: Path, font: str | None = None, now: datetime | None = None) -> P
 
 
 def extract_frames(lab: Path, clip: str, times: list[str]) -> list[Path]:
+    """Stills from a clip in clips/, or from any file under the lab named by its path (out/cut-....mp4)."""
     lab = Path(lab)
-    source = lab / 'clips' / clip
+    source = lab / clip if '/' in clip else lab / 'clips' / clip
     if not source.is_file():
-        raise SystemExit(f'{clip} is not in clips/')
+        raise SystemExit(f'{clip} is not in clips/' if '/' not in clip else f'{clip} does not exist')
+    length = probe_duration(source)
+    stamps = [(text, parse_time(text) or 0.0) for text in times]
+    late = [text for text, t in stamps if t >= length]
+    if late:
+        raise SystemExit(f'{source.name} is only {length:.1f} s long; no still at {", ".join(late)}')
     (lab / 'frames').mkdir(exist_ok=True)
     paths = []
-    for text in times:
-        t = parse_time(text) or 0.0
+    for text, t in stamps:
         out = lab / 'frames' / f'{source.stem}-{int(t // 60)}m{int(t % 60):02d}s.png'
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{t:g}', '-i', str(source),
                         '-frames:v', '1', str(out)], check=True)
+        if not out.is_file():
+            raise SystemExit(f'FFmpeg made no still at {text} from {source.name}')
         paths.append(out)
     return paths
 
