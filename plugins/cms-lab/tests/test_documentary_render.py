@@ -213,6 +213,31 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(again[0].name, 'cut-x-0m01s.png')
         self.assertTrue(again[0].is_file())
 
+    def pixel(self, png, x, y):
+        out = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(png), '-vf', f'crop=1:1:{x}:{y}',
+                              '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True)
+        return tuple(out.stdout[:3])
+
+    def test_frames_show_hide_outlines_the_boxes(self):
+        (self.lab / 'cut.md').write_text(table('| b.mp4 | | | | | 100,100,400,200 |'))
+        paths = render.extract_frames(self.lab, 'b.mp4', ['0:01'], show_hide=True)
+        self.assertEqual(paths[0].name, 'b-0m01s-hide.png')
+        r, g, b = self.pixel(paths[0], 101, 200)   # on the box's left edge
+        self.assertGreater(r, 200)
+        self.assertLess(g, 90)
+
+    def test_contact_sheet_every_second(self):
+        sheet, times = render.contact_sheet(self.lab, 'b.mp4', every=1.0)
+        self.assertEqual(sheet, self.lab / 'frames/b-sheet.png')
+        self.assertEqual(times, [0.0, 1.0, 2.0])
+        w, h = render.probe_size(sheet)
+        self.assertEqual(w, 4 * 640)
+        self.assertGreater(h, 300)
+
+    def test_contact_sheet_within_in_and_out(self):
+        sheet, times = render.contact_sheet(self.lab, 'b.mp4', every=0.5, t_in=1.0, t_out=2.0)
+        self.assertEqual(times, [1.0, 1.5])
+
     def test_extract_frames(self):
         paths = render.extract_frames(self.lab, 'b.mp4', ['0:01', '0:02'])
         self.assertEqual([p.name for p in paths], ['b-0m01s.png', 'b-0m02s.png'])
