@@ -20,7 +20,6 @@ import argparse
 import json
 import re
 import shutil
-import time
 import subprocess
 import sys
 
@@ -124,16 +123,6 @@ function run(argv) {
   return ok ? 'ok' : 'failed';
 }
 """
-RAISE_JS = """
-ObjC.import('AppKit');
-function run(argv) {
-  argv.forEach(function (pid) {
-    var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(parseInt(pid, 10));
-    if (!app.isNil()) app.activateWithOptions($.NSApplicationActivateAllWindows);
-  });
-  return 'ok';
-}
-"""
 STORE = Path.home() / 'Library/Application Support/com.apple.wallpaper/Store/Index.plist'
 REGION_FILE = '.capture-region.json'
 
@@ -169,11 +158,6 @@ def area_points(windows: list[dict], margin: int = 16) -> dict:
     return {'x': left, 'y': top,
             'w': max(w['x'] + w['w'] for w in windows) + margin - left,
             'h': max(w['y'] + w['h'] for w in windows) + margin - top}
-
-
-def raise_apps(pids: list[int]) -> None:
-    """Bring the apps that own the chosen windows to the front."""
-    _jxa(RAISE_JS, *[str(p) for p in pids])
 
 
 def covering(windows: list[dict], chosen_ids: list[int], area: dict) -> list[dict]:
@@ -292,11 +276,7 @@ def mark_area(ids: list[int]) -> int:
               'numbers change when windows close.')
         return 2
     chosen = [windows[i] for i in ids]
-    pids = list(dict.fromkeys(w['pid'] for w in chosen if w.get('pid')))
-    if pids:
-        raise_apps(pids)
-        time.sleep(0.5)
-    in_front = covering(list_windows(), ids, area_points(chosen))
+    in_front = covering(list(windows.values()), ids, area_points(chosen))
     frames = list_screen_frames()
     screen, crop = region_for(chosen, frames)
     devices = list_screens()

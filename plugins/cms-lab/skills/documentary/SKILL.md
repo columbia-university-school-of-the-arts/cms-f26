@@ -160,9 +160,8 @@ allow it, quit the app, and reopen it.
    picture on every screen: black is what will be recorded, and amber,
    lettered "not recorded", is not. It also saves a still of exactly that
    area as `frames/region-preview.png`; open it for them.
-3. `--windows` brings the chosen apps to the front, but the area records
-   whatever is on top in it, so a window in front of the chosen ones is
-   filmed. It names any such window ("In front of the area: ..."): have the
+3. The area records whatever is on top in it, so a window in front of the
+   chosen ones is filmed. `--windows` names any such window ("In front of the area: ..."): have the
    student move or minimise it, and put the filmed windows side by side, not
    overlapping. Then ask them to look at the desktop and the still: is
    everything they want inside the black, and is anything private in it? The area is fixed once
