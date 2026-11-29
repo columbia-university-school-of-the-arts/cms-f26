@@ -1,6 +1,6 @@
 ---
 name: documentary
-description: "Week 12: film and edit the student's desktop documentary from screen recordings. take.py records a browser take by clicking (Playwright's recorder writes every click as a line of Python) and replays it on video with a visible pointer, click rings, and labels; capture.py records the macOS desktop with the pointer and clicks; render.py turns cut.md, a Markdown edit list the student writes, into a captioned video, a .srt, and a small -share.mp4 to post. Works in ~/cms-lab/documentary, not in a repository."
+description: "Week 12: a guided session, one step at a time, in which the student films and edits a first cut of their desktop documentary from screen recordings. take.py records a browser take by clicking (Playwright's recorder writes every click as a line of Python) and replays it on video with a visible pointer, click rings, and labels; capture.py records the macOS desktop with the pointer and clicks; render.py turns cut.md, a Markdown edit list the student writes, into a captioned video, a .srt, and a small -share.mp4 to post. Works in ~/cms-lab/documentary, not in a repository."
 ---
 
 # The documentary lab
@@ -8,9 +8,13 @@ description: "Week 12: film and edit the student's desktop documentary from scre
 Help the student film and edit their desktop documentary. Three scripts do
 the mechanical work: `take.py` films the browser from a script, `capture.py`
 films the desktop, and `render.py` cuts the footage from an edit list. The
-student decides what is filmed, in what order, and with what words. Students
-have Claude Code but may be new to it: say what each command does in one
-sentence before running it.
+student decides what is filmed, in what order, and with what words.
+
+This is a guided session. Students have Claude Code but may be new to it, and
+most have never edited video. Lead them through the steps below in order, one
+at a time: say what is about to happen, ask for their choice, run it, show
+them the result, ask what they see, and wait. The steps match the evening's
+exercises T1 to T5, R1, and R2 on the class steps page.
 
 ## Where the work lives
 
@@ -54,7 +58,172 @@ disagree.
 
 Run every script with `.venv/bin/python` from `~/cms-lab/documentary`.
 
-## The five commands
+## Start here
+
+**Where the student is.** Before anything else, look at the lab folder and
+tell the student, in two or three lines, what this session makes (a first cut
+of a minute or two, filmed on Wikimedia Commons, which they post for the
+critique) and how far they already are:
+
+| If the folder has | They are at |
+|---|---|
+| no `takes/*.py` | Step 1 |
+| a take but no `clips/<take>.webm` | Step 2 |
+| a take clip but no desktop clip (`clips/desktop.*`) | Step 3 |
+| clips, and `cut.md` with no rows | Step 4 |
+| rows in `cut.md` but nothing in `out/` | Step 5 |
+| a render, and no `frames/*-record.md` | Step 6 |
+| `frames/*-record.md`, and no Hide box in `cut.md` | Step 7 |
+| a render with Hide boxes | Step 8 |
+
+Offer to resume at that step or to start again at Step 1, and let them choose.
+A student who pastes a prompt from the steps page ("Record a take called
+commons...") has chosen that step: go to it.
+
+**One step at a time.** Each step below says what to tell the student before
+running anything, what to ask, what to run, and what they should see. End
+every step where it says **Stop here**: say in one line what the next step is
+and wait for the student to say go. Never run two steps in one turn, and never
+start a recording without telling the student first what will appear on their
+screen and what they do to finish it.
+
+## Step 1: T1, record a take by clicking
+
+Tell the student: a take is a short browser shot recorded by clicking. When
+you start the recorder, **two windows** open: a browser on Wikimedia Commons,
+and Playwright's recorder, which writes a line of Python for each click,
+typed word, and choice. They click through the site; closing the browser
+window ends the take and saves it as `takes/<name>.py`.
+
+Ask: **What will you search for on Commons?** Any subject of their own.
+Suggest the route: search, click a result (a side panel opens), click **More
+Details** for the file page, scroll to **Metadata**, click one category at the
+foot of the page, then close the browser. Ask for a name for the take
+(`commons` if they have none).
+
+Run `.venv/bin/python take.py record <name> https://commons.wikimedia.org` in
+the background and say: the windows are open; click through, then close the
+browser, and tell me when you have.
+
+When they say they are done, open `takes/<name>.py` and read it with them,
+line by line in plain words ("this line types 'Dodge Hall' in the search
+box"). Ask: what does this file record that a video of the same clicks would
+not? (The element each click hit, in order: the script is a record of what
+was clicked.)
+
+**Stop here.** Next is Step 2, playing the take back on video.
+
+## Step 2: T2, play it back, then change it
+
+Tell the student: playing a take replays their clicks in a browser at
+1920x1080 and films it into `clips/<name>.webm`, with a drawn pointer that
+travels to each target, a yellow ring on each click, and, with labels, a line
+of text for each action. It takes about as long as the take.
+
+Run `.venv/bin/python take.py play <name> --labels`, then open the clip for
+them (`open clips/<name>.webm` on macOS, `explorer.exe clips` in WSL).
+
+Ask: what would you change? Offer two examples: a different search word, or
+a three-second hold on the metadata (`page.wait_for_timeout(3000)` after the
+scroll). Make the one change they choose in the take, show them the changed
+line, and play it again. Ask them to compare the two clips.
+
+If a replay stops, `take.py` names the line and keeps the video up to there as
+`clips/<name>.failed.webm`; see "Pace on Wikimedia Commons" below.
+
+**Stop here.** Next is Step 3, recording the desktop.
+
+## Step 3: T3, record the desktop
+
+Tell the student: a take can film only a browser it drives. A desktop capture
+films everything on their screen, with the real pointer and clicks, which is
+how they will film Claude at work. It records for a set time and stops by
+itself.
+
+Ask: what will be on screen? Suggest the Commons page beside this terminal,
+or their take open in an editor. Ask how long (one minute by default).
+
+On macOS, before the first capture, tell them macOS may ask for Screen
+Recording permission for the app this session runs in, and that they must
+allow it, quit the app, and reopen it. Run `.venv/bin/python capture.py --list`
+first; with more than one screen, ask which. Then run
+`.venv/bin/python capture.py --screen <n> --seconds 60 desktop` with a timeout
+of two minutes, and tell them to start moving now. Inside WSL, give them the
+Windows steps under "Desktop capture" below instead and wait for the file.
+
+Open the clip for them. Ask: what does this show that no script could?
+
+**Stop here.** Next is Step 4, the edit list.
+
+## Step 4: T4, the edit list
+
+Tell the student: the whole edit is a table in `cut.md`, one row per shot, in
+the order the cut plays. Show them the columns (below, under "The edit list").
+
+Ask: which clips, in what order, and what title? Fill `cut.md` with a title
+row and their clips, Clip, In, and Out only. Leave every Caption empty and
+the title text as they gave it. Open `cut.md` for them and ask them to write
+each caption in their own words, in the file or by telling you the exact
+words. Never suggest wording.
+
+**Stop here.** Next is Step 5, rendering the cut.
+
+## Step 5: T5, render, change a row, render again
+
+Tell the student: rendering turns the table into a video. It checks the
+table first and lists every problem by row; then it writes the cut, its
+captions as a `.srt`, and a small `-share.mp4` to post.
+
+Run `.venv/bin/python render.py` and open the new cut for them. Ask them to
+watch it and pick one change: swap two rows, or trim a shot by two seconds.
+Make it, render again, and point out that both renders are in `out/`. Ask:
+what changed between the two?
+
+**Stop here.** Next is Step 6, the first reading exercise.
+
+## Step 6: R1, three images of one file page
+
+Tell the student: the take will save three versions of the Commons file page:
+the page as a person sees it, as the browser's software reads it, and the
+file's own record. Add `save_three` to their take where the file page is on
+screen (see "The reading exercises" below), play it again, and open the three
+files in `frames/` side by side.
+
+Ask the two questions, and let them answer in their own words: which of the
+three would a search engine, a classifier, or a platform use? What does the
+record say that the picture does not, and what does the picture show that
+the record leaves out?
+
+**Stop here.** Next is Step 7, reading their own desktop.
+
+## Step 7: R2, what your recording says about you
+
+Tell the student: you will read stills from their desktop capture the way a
+platform would, and they decide what to hide before posting.
+
+Run `.venv/bin/python render.py frames desktop.mov 0:05 0:20 0:40` (use the
+capture's real name and times inside its length), look at the stills, and
+list everything you can infer about the person: names, apps, file paths, the
+time, the institution, what they research. Ask: what would you not post?
+
+For each thing they name, measure it on the still and add a Hide box to that
+shot's row, a little larger than the text. Render again and check the same
+moment in the new cut with `render.py frames out/<new cut>.mp4 <time>`. Show
+them the still and ask whether anything is still readable.
+
+**Stop here.** Next is Step 8, posting the cut.
+
+## Step 8: Post the cut
+
+Tell the student which file to post, `out/<cut>-share.mp4`, and its size. Ask
+them to play it once from start to finish and check every Hide box held. They
+post it in the course discussion in a new thread titled with their name, with
+one line on what their finished documentary will argue. Then take stock (the
+last section below).
+
+## Reference
+
+### The commands
 
 | Command | What it does |
 |---|---|
@@ -84,7 +253,7 @@ A site behind a sign-in needs a saved session:
 `.venv/bin/python take.py login <url>` opens a browser to sign in, and the
 session is kept in `.auth/`, which is never shared. Later takes load it.
 
-## The edit list, `cut.md`
+### The edit list, `cut.md`
 
 One row per shot, in the order the cut plays:
 
@@ -110,7 +279,7 @@ One row per shot, in the order the cut plays:
 Every shot is scaled to fit 1920x1080 at 30 frames a second, with black bars
 where the shape differs.
 
-## Rules
+### Rules
 
 - **The student writes every caption and every title.** When asked to make
   `cut.md`, fill Clip, In, and Out, and leave Caption empty. Never draft a
@@ -126,7 +295,7 @@ where the shape differs.
 - Say what each command does before running it, and show real errors. Do not
   invent a result or film something the student did not choose.
 
-## Pace on Wikimedia Commons
+### Pace on Wikimedia Commons
 
 Week 12 practises on Wikimedia Commons, a public site whose file pages carry
 the picture, its metadata, its categories, and structured "depicts"
@@ -146,7 +315,7 @@ When a take fails, `take.py play` names the line of the take that stopped and
 keeps the video up to that point as `clips/<name>.failed.webm`. Watch its end
 to see what was on screen, fix that line, and play again.
 
-## Desktop capture: permission and Windows
+### Desktop capture: permission and Windows
 
 On macOS, the first capture triggers a request for Screen Recording
 permission for the app Claude Code runs in. Say so before the first run.
@@ -164,7 +333,7 @@ Game Bar (Win+Alt+R to start and to stop; it records one app window) or OBS
 Studio (a Display Capture source records the whole screen), then copies the
 file from `/mnt/c/Users/<them>/Videos/Captures/` into `clips/`.
 
-## The reading exercises
+### The reading exercises
 
 **R1, three images of one file page.** Add these two lines to a take at the
 point where a Commons file page is on screen, then play it again:
@@ -195,13 +364,13 @@ measured on the still, render again, and check the new render with
 `render.py frames out/cut-<date>-<time>.mp4 <time>`, where the time is the
 moment in the cut, which differs from the time in the clip.
 
-## Posting
+### Posting
 
 The file to post is `out/cut-<date>-<time>-share.mp4`. Tell the student its
 size; a two-minute cut is usually well under 25 MB. Before posting, play it
 once from start to finish and check every Hide box held.
 
-## Finish by taking stock
+### Finish by taking stock
 
 Nothing is committed or pushed. Show the student what is in
 `~/cms-lab/documentary/`: the takes, the clips, `cut.md`, and each render in
