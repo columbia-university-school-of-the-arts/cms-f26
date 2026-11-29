@@ -133,9 +133,11 @@ a loop.
 On macOS, the first capture triggers a request for Screen Recording
 permission for the app Claude Code runs in. Say so before the first run.
 Until the student allows it (System Settings, Privacy & Security, Screen &
-System Audio Recording, then quit and reopen the app), FFmpeg records black
-frames; `capture.py` detects that, keeps the file as `clips/<name>.black.mov`,
-and prints the steps. macOS's own recorder (Cmd-Shift-5, Options, Show Mouse
+System Audio Recording, then quit and reopen the app), FFmpeg either records
+black frames or waits and records nothing. `capture.py` handles both: it keeps
+a black file as `clips/<name>.black.mov`, stops a capture that runs 30 seconds
+past its length, and prints the permission steps either way. Give it a
+timeout of its `--seconds` plus a minute. macOS's own recorder (Cmd-Shift-5, Options, Show Mouse
 Clicks) is the fallback; its file goes in `clips/` like any other.
 
 Inside WSL, FFmpeg cannot see the Windows desktop, and `capture.py` prints the

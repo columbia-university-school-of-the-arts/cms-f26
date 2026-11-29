@@ -33,6 +33,24 @@ class CaptureTest(unittest.TestCase):
             self.assertIn(item, cmd)
         self.assertEqual(cmd[cmd.index('-t') + 1], '60')
         self.assertEqual(cmd[-1], 'clips/demo.mov')
+        # FFmpeg 9's screen input refuses its default yuv420p and then waits forever
+        self.assertLess(cmd.index('-pixel_format'), cmd.index('-i'))
+        self.assertEqual(cmd[cmd.index('-pixel_format') + 1], 'nv12')
+
+    def test_stuck_capture_is_stopped(self):
+        out = io.StringIO()
+        tmp = Path(tempfile.mkdtemp())
+        stuck = subprocess.TimeoutExpired(cmd='ffmpeg', timeout=50)
+        with mock.patch.object(capture, 'platform_kind', return_value='macos'), \
+                mock.patch.object(capture, 'list_screens', return_value=[(1, 'Capture screen 0')]), \
+                mock.patch.object(capture, 'LAB', tmp), \
+                mock.patch.object(capture.subprocess, 'run', side_effect=stuck) as run, \
+                contextlib.redirect_stdout(out):
+            code = capture.main(['--seconds', '20', 'demo'])
+        self.assertEqual(code, 1)
+        self.assertEqual(run.call_args.kwargs['timeout'], 50)
+        self.assertIn('did not stop', out.getvalue())
+        self.assertIn('Screen & System Audio Recording', out.getvalue())
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'needs ffmpeg')
     def test_all_black(self):

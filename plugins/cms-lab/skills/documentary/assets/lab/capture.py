@@ -29,7 +29,7 @@ Then move the file into clips/ in the lab. From WSL:
   cp "/mnt/c/Users/<you>/Videos/Captures/<file>.mp4" ~/cms-lab/documentary/clips/
 """
 
-PERMISSION_STEPS = """The recording is black: macOS has not let this terminal record the screen.
+PERMISSION_STEPS = """macOS has not let this terminal record the screen.
 
   1. Open System Settings, Privacy & Security, Screen & System Audio Recording
      (on older macOS: Screen Recording).
@@ -77,7 +77,7 @@ def list_screens() -> list[tuple[int, str]]:
 def capture_cmd(index: int, out: Path, seconds: int = 60, fps: int = 30) -> list[str]:
     return ['ffmpeg', '-hide_banner', '-v', 'error', '-stats', '-y',
             '-f', 'avfoundation', '-capture_cursor', '1', '-capture_mouse_clicks', '1',
-            '-framerate', str(fps), '-t', str(seconds), '-i', f'{index}:none',
+            '-pixel_format', 'nv12', '-framerate', str(fps), '-t', str(seconds), '-i', f'{index}:none',
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', str(out)]
 
 
@@ -132,14 +132,19 @@ def main(argv: list[str] | None = None) -> int:
     out = LAB / 'clips' / f'{args.name}.mov'
     out.parent.mkdir(exist_ok=True)
     print(f'Recording {name} for {args.seconds} seconds into clips/{out.name}. It stops by itself.', flush=True)
-    done = subprocess.run(capture_cmd(index, out, seconds=args.seconds))
+    try:
+        done = subprocess.run(capture_cmd(index, out, seconds=args.seconds), timeout=args.seconds + 30)
+    except subprocess.TimeoutExpired:
+        print(f'FFmpeg did not stop after {args.seconds} seconds and received no picture, so it was stopped. '
+              'On macOS this usually means the same thing as a black recording:\n\n' + PERMISSION_STEPS)
+        return 1
     if done.returncode != 0 or not out.is_file():
         print('The recording failed. ' + PERMISSION_STEPS)
         return 1
     if all_black(out):
         black = out.with_name(f'{args.name}.black.mov')
         out.rename(black)
-        print(PERMISSION_STEPS + f'\nThe black file was kept as clips/{black.name}.')
+        print('The recording is black. ' + PERMISSION_STEPS + f'\nThe black file was kept as clips/{black.name}.')
         return 1
     print(f'Saved clips/{out.name}')
     return 0
