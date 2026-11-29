@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import argparse
+import re
 import runpy
 import shutil
 import subprocess
@@ -156,7 +157,8 @@ def _text(page, selector: str) -> str | None:
     loc = page.locator(selector)
     if loc.count() == 0:
         return None
-    return loc.first.inner_text(timeout=5000).strip()
+    text = loc.first.inner_text(timeout=5000) or loc.first.text_content(timeout=5000) or ''
+    return re.sub(r'\n\s*\n+', '\n\n', text).strip()
 
 
 def save_three(page, stem: str, lab: Path | None = None) -> list[Path]:
@@ -170,7 +172,8 @@ def save_three(page, stem: str, lab: Path | None = None) -> list[Path]:
     sections = [
         ('Metadata', _text(page, 'table#mw_metadata')),
         ('Categories', _text(page, '#mw-normal-catlinks')),
-        ('Depicts', _text(page, '[data-property-id="P180"]') or _text(page, '.wbmi-statements')),
+        ('Depicts', _text(page, '.wbmi-entityview-statementsGroup-P180')
+         or _text(page, '[data-property-id="P180"]')),
     ]
     record = frames / f'{stem}-record.md'
     lines = [f'# {page.title()}', '', page.url, '']

@@ -136,6 +136,21 @@ class PlayTest(unittest.TestCase):
         self.assertIn('(not on this page)', depicts)
         self.assertIn('button', (lab / 'frames/x-aria.txt').read_text())
 
+    def test_save_three_reads_commons_depicts(self):
+        from playwright.sync_api import sync_playwright
+        lab = lab_dir()
+        page_html = SITE.replace('</body>', '<div class="wbmi-entityview-statementsGroup-P180">'
+                                 'depicts Dodge Hall</div></body>')
+        (lab / 'site.html').write_text(page_html)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.goto((lab / 'site.html').as_uri())
+            take.save_three(page, 'y', lab)
+            browser.close()
+        record = (lab / 'frames/y-record.md').read_text()
+        self.assertIn('depicts Dodge Hall', record[record.index('## Depicts'):])
+
 
 if __name__ == '__main__':
     unittest.main()
