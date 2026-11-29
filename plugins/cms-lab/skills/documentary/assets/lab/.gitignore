@@ -1,0 +1,9 @@
+.venv/
+.auth/
+clips/
+frames/
+narration/
+out/
+takes/
+cut.md
+__pycache__/
