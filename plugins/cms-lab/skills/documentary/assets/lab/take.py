@@ -211,7 +211,7 @@ def save_three(page, stem: str, lab: Path | None = None) -> list[Path]:
     frames = Path(lab or LAB) / 'frames'
     frames.mkdir(parents=True, exist_ok=True)
     screen = frames / f'{stem}-screen.png'
-    page.screenshot(path=str(screen), full_page=True)
+    page.screenshot(path=str(screen))
     aria = frames / f'{stem}-aria.txt'
     aria.write_text(page.locator('body').aria_snapshot(), encoding='utf-8')
     found = page.evaluate(RECORD_JS)

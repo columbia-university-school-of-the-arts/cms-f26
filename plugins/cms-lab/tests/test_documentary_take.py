@@ -25,7 +25,7 @@ READY = playwright_ready()
 HAS_FFMPEG = shutil.which('ffprobe') is not None
 
 SITE = """<!doctype html><html><body style="font:24px sans-serif">
-<h1>Test site</h1>
+<h1>Test site</h1><div style="height:2000px"></div>
 <button onclick="document.getElementById('out').textContent='clicked'">Go</button>
 <button onclick="window.open('second.html')">Open</button>
 <a href="#more">More</a><p id="out"></p>
@@ -151,6 +151,9 @@ class PlayTest(unittest.TestCase):
         depicts = record[record.index('Depicts'):]
         self.assertIn('(not on this page)', depicts)
         self.assertIn('button', (lab / 'frames/x-aria.txt').read_text())
+        png = (lab / 'frames/x-screen.png').read_bytes()
+        width, height = int.from_bytes(png[16:20], 'big'), int.from_bytes(png[20:24], 'big')
+        self.assertEqual((width, height), (1280, 720))  # the viewport: a full-page shot resizes the filmed page
 
     def test_save_three_reads_commons_depicts(self):
         from playwright.sync_api import sync_playwright
