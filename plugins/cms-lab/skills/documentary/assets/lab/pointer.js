@@ -27,7 +27,7 @@
     label = document.createElement('div');
     label.id = 'cms-label';
     Object.assign(label.style, {
-      position: 'fixed', left: '50%', bottom: '48px', transform: 'translateX(-50%)',
+      position: 'fixed', left: '50%', bottom: '150px', transform: 'translateX(-50%)',
       padding: '10px 18px', borderRadius: '8px', background: 'rgba(0,0,0,.75)',
       color: '#fff', font: '600 26px/1.2 system-ui, sans-serif', pointerEvents: 'none',
       zIndex: Z, opacity: '0', transition: 'opacity .15s', whiteSpace: 'nowrap',

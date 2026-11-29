@@ -100,12 +100,16 @@ class PlayTest(unittest.TestCase):
             '    page.get_by_role("link", name="More").click()',
             '    from pathlib import Path',
             f'    Path({str(lab / "pointer.txt")!r}).write_text(str(page.locator("#cms-pointer").count()))',
+            '    bottom = page.evaluate("parseInt(getComputedStyle(document.getElementById(\'cms-label\')).bottom)")',
+            f'    Path({str(lab / "label.txt")!r}).write_text(str(bottom))',
         ]))
         clip = take.play('t', lab, labels=True, headless=True)
         self.assertEqual(clip, lab / 'clips' / 't.webm')
         self.assertTrue(clip.is_file())
         self.assertGreater(duration(clip), 1.0)
         self.assertEqual((lab / 'pointer.txt').read_text(), '1')
+        # the label sits above the band render.py uses for captions (60 px margin, about 90 px tall)
+        self.assertGreaterEqual(int((lab / 'label.txt').read_text()), 150)
 
     def test_play_keeps_longest_video_with_popup(self):
         lab = lab_dir()

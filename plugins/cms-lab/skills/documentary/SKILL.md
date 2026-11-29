@@ -128,6 +128,18 @@ statements. Play one take at a time with the default pause. If Commons
 answers slowly or with an error page, wait a minute rather than replaying in
 a loop.
 
+Two things on Commons trip a replay, both found while testing this lab:
+
+- Clicking a search result opens a side panel, not the file page. The file
+  page is the panel's "More Details" link, so a take clicks that too.
+- Once text is typed, the search box becomes a different element, so a
+  recorded `...get_by_role("searchbox", ...).press("Enter")` can wait forever.
+  Replace that line with `page.keyboard.press("Enter")`.
+
+When a take fails, `take.py play` names the line of the take that stopped and
+keeps the video up to that point as `clips/<name>.failed.webm`. Watch its end
+to see what was on screen, fix that line, and play again.
+
 ## Desktop capture: permission and Windows
 
 On macOS, the first capture triggers a request for Screen Recording
@@ -148,21 +160,24 @@ file from `/mnt/c/Users/<them>/Videos/Captures/` into `clips/`.
 
 ## The reading exercises
 
-**R1, three images of one file page.** Add these lines to a take after it
-opens a Commons file page, then play it again:
+**R1, three images of one file page.** Add these two lines to a take at the
+point where a Commons file page is on screen, then play it again:
 
 ```python
     from take import save_three
-    page.get_by_role("link", name="Metadata").click()   # only if the section is collapsed
     save_three(page, "commons")
 ```
+
+The record is read from the page's markup, so it works whichever tab (File
+information or Structured data) is open and wherever the page is scrolled;
+the screenshot shows what is in the window at that moment.
 
 `save_three` writes three files to `frames/`: `commons-screen.png` (the page
 as a person sees it), `commons-aria.txt` (the accessibility snapshot: the
 page as the browser's software reads it, roles and names, no pixels), and
 `commons-record.md` (the file's own record: its metadata table, its
-categories, and its "depicts" statements, or "(not on this page)" for any it
-lacks). Open the three side by side with the student. The two lines they
+categories, and its "depicts" statements, one item per line, or "(not on
+this page)" for any it lacks; many files have no "depicts" yet). Open the three side by side with the student. The two lines they
 write in reply are theirs.
 
 **R2, what a recording says about its maker.** Pull stills from the desktop
