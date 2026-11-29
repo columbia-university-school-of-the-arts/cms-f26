@@ -296,3 +296,23 @@ class FlowTest(unittest.TestCase):
             code, out = self.main('--restore-desktop')
         self.assertEqual(code, 0)
         self.assertEqual(self.store.read_bytes(), b'original')
+
+
+class DeviceMatchTest(unittest.TestCase):
+    DEVICES = [(2, 'Capture screen 0'), (3, 'Capture screen 1')]
+
+    def test_same_order_is_kept(self):
+        sizes = {2: (3600, 2338), 3: (2560, 1440)}
+        self.assertEqual(capture.device_for(1, (2560, 1440), self.DEVICES, sizes.get), (3, 'Capture screen 1'))
+
+    def test_a_different_order_is_found_by_size(self):
+        sizes = {2: (2560, 1440), 3: (3600, 2338)}   # FFmpeg numbers the monitor first
+        self.assertEqual(capture.device_for(1, (2560, 1440), self.DEVICES, sizes.get), (2, 'Capture screen 0'))
+
+    def test_no_screen_of_that_size_is_refused(self):
+        sizes = {2: (1920, 1080), 3: (1280, 800)}
+        self.assertIsNone(capture.device_for(0, (3600, 2338), self.DEVICES, sizes.get))
+
+    def test_an_unreadable_screen_falls_back_to_the_same_number(self):
+        # no frame at all (no permission yet): keep the number; the preview is the check
+        self.assertEqual(capture.device_for(1, (2560, 1440), self.DEVICES, lambda d: None), (3, 'Capture screen 1'))

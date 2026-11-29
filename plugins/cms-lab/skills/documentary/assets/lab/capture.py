@@ -148,6 +148,39 @@ def list_screen_frames() -> list[dict]:
     return json.loads(_jxa(SCREENS_JS))
 
 
+def grab_size(device: int) -> tuple[int, int] | None:
+    """The pixel size of one frame from an FFmpeg screen, or None when no frame comes."""
+    try:
+        done = subprocess.run(['ffmpeg', '-hide_banner', '-f', 'avfoundation',
+                               '-pixel_format', 'nv12', '-i', f'{device}:none', '-frames:v', '1',
+                               '-f', 'null', '-'], capture_output=True, text=True, timeout=15)
+    except subprocess.TimeoutExpired:
+        return None
+    m = re.search(r'Video:.*?(\d{3,5})x(\d{3,5})', done.stderr)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def device_for(screen: int, size: tuple[int, int], devices: list, measure=grab_size):
+    """The FFmpeg screen showing macOS's screen number `screen`, matched by pixel size.
+
+    FFmpeg's "Capture screen N" usually follows macOS's order; on a machine where it does not,
+    the size finds the right one. None when frames come but no screen has that size.
+    """
+    order = ([devices[screen]] if screen < len(devices) else []) + \
+            [d for i, d in enumerate(devices) if i != screen]
+    seen = False
+    for device in order:
+        got = measure(device[0])
+        if got is None:
+            continue
+        seen = True
+        if tuple(got) == tuple(size):
+            return device
+    if not seen and screen < len(devices):
+        return devices[screen]
+    return None
+
+
 def overlaps(a: dict, b: dict) -> bool:
     return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
 
@@ -279,9 +312,10 @@ def mark_area(ids: list[int]) -> int:
     in_front = covering(list(windows.values()), ids, area_points(chosen))
     frames = list_screen_frames()
     screen, crop = region_for(chosen, frames)
-    devices = list_screens()
-    if screen >= len(devices):
-        print('FFmpeg cannot see the screen those windows are on. Run /cms-lab:init, or use Cmd-Shift-5.')
+    f = frames[screen]
+    device = device_for(screen, (int(f['w'] * f['scale']), int(f['h'] * f['scale'])), list_screens())
+    if device is None:
+        print('FFmpeg cannot find the screen those windows are on. Record with Cmd-Shift-5 instead.')
         return 1
     if not backup_wallpaper(LAB):
         print('This macOS keeps its desktop picture where capture.py cannot save it, so the desktop is left '
@@ -294,19 +328,19 @@ def mark_area(ids: list[int]) -> int:
             image = guides / f'.guide-screen{i}-{len(list(guides.glob(".guide-*")))}.png'
             subprocess.run(guide_cmd(size, crop if i == screen else None, image), check=True)
             set_wallpaper(image, i)
-    (LAB / REGION_FILE).write_text(json.dumps({'screen': screen, 'crop': list(crop),
+    (LAB / REGION_FILE).write_text(json.dumps({'screen': screen, 'device': device[0], 'crop': list(crop),
                                                'windows': [_window_label(w) for w in chosen]}))
     preview = LAB / 'frames' / 'region-preview.png'
     preview.parent.mkdir(exist_ok=True)
     x, y, w, h = crop
     try:
         subprocess.run(['ffmpeg', '-hide_banner', '-v', 'error', '-y', '-f', 'avfoundation',
-                        '-pixel_format', 'nv12', '-i', f'{devices[screen][0]}:none', '-frames:v', '1',
+                        '-pixel_format', 'nv12', '-i', f'{device[0]}:none', '-frames:v', '1',
                         '-vf', f'crop={w}:{h}:{x}:{y}', str(preview)], timeout=20, capture_output=True)
     except subprocess.TimeoutExpired:
         pass
     print(f"Marked the area around {', '.join(_window_label(w) for w in chosen)}: {w}x{h} pixels on "
-          f'{devices[screen][1]}.')
+          f'{device[1]}.')
     print('On the desktop, black is what will be recorded and amber is not. Keep what you film inside the '
           'black, and anything private out of it; the area stays fixed while recording.')
     for w in in_front:
@@ -371,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
     if region_file.is_file():
         region = json.loads(region_file.read_text())
         number, crop = region['screen'], tuple(region['crop'])
+        by_index = {d[0]: n for n, d in enumerate(screens)}
+        number = by_index.get(region.get('device'), number)
         print(f"Recording only the marked area ({', '.join(region.get('windows', [])) or 'saved'}).")
     else:
         if args.screen is None and len(screens) > 1:
