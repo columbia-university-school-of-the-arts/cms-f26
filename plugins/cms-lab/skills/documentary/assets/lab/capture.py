@@ -20,6 +20,7 @@ import argparse
 import json
 import re
 import shutil
+import time
 import subprocess
 import sys
 
@@ -100,7 +101,7 @@ var arr = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
 var out = [];
 for (var i = 0; i < arr.count; i++) {
   var w = ObjC.deepUnwrap(arr.objectAtIndex(i)), b = w.kCGWindowBounds;
-  out.push({id: w.kCGWindowNumber, app: w.kCGWindowOwnerName || '', title: w.kCGWindowName || '',
+  out.push({id: w.kCGWindowNumber, pid: w.kCGWindowOwnerPID, app: w.kCGWindowOwnerName || '', title: w.kCGWindowName || '',
             layer: w.kCGWindowLayer, x: b.X, y: b.Y, w: b.Width, h: b.Height});
 }
 JSON.stringify(out);
@@ -121,6 +122,16 @@ function run(argv) {
   var ok = $.NSWorkspace.sharedWorkspace.setDesktopImageURLForScreenOptionsError(
     $.NSURL.fileURLWithPath(argv[0]), screen, $(), Ref());
   return ok ? 'ok' : 'failed';
+}
+"""
+RAISE_JS = """
+ObjC.import('AppKit');
+function run(argv) {
+  argv.forEach(function (pid) {
+    var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(parseInt(pid, 10));
+    if (!app.isNil()) app.activateWithOptions($.NSApplicationActivateAllWindows);
+  });
+  return 'ok';
 }
 """
 STORE = Path.home() / 'Library/Application Support/com.apple.wallpaper/Store/Index.plist'
@@ -146,6 +157,30 @@ def list_windows() -> list[dict]:
 
 def list_screen_frames() -> list[dict]:
     return json.loads(_jxa(SCREENS_JS))
+
+
+def overlaps(a: dict, b: dict) -> bool:
+    return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
+
+
+def area_points(windows: list[dict], margin: int = 16) -> dict:
+    left = min(w['x'] for w in windows) - margin
+    top = min(w['y'] for w in windows) - margin
+    return {'x': left, 'y': top,
+            'w': max(w['x'] + w['w'] for w in windows) + margin - left,
+            'h': max(w['y'] + w['h'] for w in windows) + margin - top}
+
+
+def raise_apps(pids: list[int]) -> None:
+    """Bring the apps that own the chosen windows to the front."""
+    _jxa(RAISE_JS, *[str(p) for p in pids])
+
+
+def covering(windows: list[dict], chosen_ids: list[int], area: dict) -> list[dict]:
+    """Windows in front of a chosen one that reach into the area (the list runs front to back)."""
+    order = [w['id'] for w in windows]
+    last = max(order.index(i) for i in chosen_ids if i in order)
+    return [w for w in windows[:last] if w['id'] not in chosen_ids and overlaps(w, area)]
 
 
 def region_for(windows: list[dict], screens: list[dict], margin: int = 16):
@@ -257,6 +292,11 @@ def mark_area(ids: list[int]) -> int:
               'numbers change when windows close.')
         return 2
     chosen = [windows[i] for i in ids]
+    pids = list(dict.fromkeys(w['pid'] for w in chosen if w.get('pid')))
+    if pids:
+        raise_apps(pids)
+        time.sleep(0.5)
+    in_front = covering(list_windows(), ids, area_points(chosen))
     frames = list_screen_frames()
     screen, crop = region_for(chosen, frames)
     devices = list_screens()
@@ -289,6 +329,9 @@ def mark_area(ids: list[int]) -> int:
           f'{devices[screen][1]}.')
     print('On the desktop, black is what will be recorded and amber is not. Keep what you film inside the '
           'black, and anything private out of it; the area stays fixed while recording.')
+    for w in in_front:
+        print(f'In front of the area: {_window_label(w)}. Move it out of the black or minimise it, '
+              'or it will be recorded.')
     if preview.is_file():
         print(f'A still of exactly that area: frames/{preview.name}')
     else:

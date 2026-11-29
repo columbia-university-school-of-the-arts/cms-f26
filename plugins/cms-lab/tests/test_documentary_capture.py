@@ -175,8 +175,8 @@ class WallpaperTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
-WINDOWS = [{'id': 11, 'app': 'Safari', 'title': 'Wikimedia Commons', 'layer': 0, 'x': 75, 'y': 55, 'w': 1306, 'h': 1031},
-           {'id': 14, 'app': 'iTerm2', 'title': 'claude', 'layer': 0, 'x': 900, 'y': 100, 'w': 800, 'h': 900}]
+WINDOWS = [{'id': 11, 'pid': 501, 'app': 'Safari', 'title': 'Wikimedia Commons', 'layer': 0, 'x': 75, 'y': 55, 'w': 1306, 'h': 1031},
+           {'id': 14, 'pid': 502, 'app': 'iTerm2', 'title': 'claude', 'layer': 0, 'x': 900, 'y': 100, 'w': 800, 'h': 900}]
 
 
 class FlowTest(unittest.TestCase):
@@ -192,6 +192,8 @@ class FlowTest(unittest.TestCase):
             mock.patch.object(capture, 'list_windows', return_value=WINDOWS),
             mock.patch.object(capture, 'list_screen_frames', return_value=SCREENS),
             mock.patch.object(capture, 'list_screens', return_value=[(3, 'Capture screen 0'), (4, 'Capture screen 1')]),
+            mock.patch.object(capture, 'raise_apps'),   # never activate real apps from a test
+            mock.patch.object(capture.time, 'sleep'),
         ]
         for p in self.patches:
             p.start()
@@ -228,6 +230,28 @@ class FlowTest(unittest.TestCase):
         self.assertTrue(capture.backup_path(self.lab).exists())
         self.assertIn('region-preview.png', out)
         self.assertTrue(any('crop=' in ' '.join(c) and '-frames:v' in c for c in made))  # the preview still
+
+    def test_windows_brings_the_chosen_apps_forward_and_names_what_covers_the_area(self):
+        teams = {'id': 20, 'pid': 600, 'app': 'Microsoft Teams', 'title': 'Chat', 'layer': 0,
+                 'x': 400, 'y': 300, 'w': 600, 'h': 500}
+        far = {'id': 21, 'pid': 601, 'app': 'Mail', 'title': 'Inbox', 'layer': 0,
+               'x': 2000, 'y': 100, 'w': 600, 'h': 500}   # on the other screen
+        after_raise = [teams, far, WINDOWS[0]]             # front to back: Teams still covers Safari
+        with mock.patch.object(capture, 'list_windows', side_effect=[[WINDOWS[0], teams, far], after_raise]), \
+                mock.patch.object(capture, 'raise_apps') as raise_apps, \
+                mock.patch.object(capture, 'set_wallpaper'), \
+                mock.patch.object(capture.subprocess, 'run',
+                                  side_effect=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, '', '')):
+            code, out = self.main('--windows', '11')
+        self.assertEqual(code, 0, out)
+        raise_apps.assert_called_once_with([501])
+        self.assertIn('In front of the area: Microsoft Teams: Chat', out)
+        self.assertNotIn('Mail', out)
+
+    def test_overlapping_windows(self):
+        region = {'x': 0, 'y': 0, 'w': 100, 'h': 100}
+        self.assertTrue(capture.overlaps({'x': 50, 'y': 50, 'w': 100, 'h': 100}, region))
+        self.assertFalse(capture.overlaps({'x': 100, 'y': 0, 'w': 50, 'h': 50}, region))
 
     def test_unknown_window_id(self):
         code, out = self.main('--windows', '99')
