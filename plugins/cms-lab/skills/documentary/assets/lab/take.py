@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import argparse
-import re
 import runpy
 import shutil
 import subprocess
@@ -191,12 +190,20 @@ def _failure(error: Exception, script: Path, failed: Path | None, lab: Path) -> 
     return '\n'.join(lines)
 
 
-def _text(page, selector: str) -> str | None:
-    loc = page.locator(selector)
-    if loc.count() == 0:
-        return None
-    text = loc.first.inner_text(timeout=5000) or loc.first.text_content(timeout=5000) or ''
-    return re.sub(r'\n\s*\n+', '\n\n', text).strip()
+# Read from the page's markup rather than what is drawn, so a section under a
+# closed tab (Commons hides the metadata when "Structured data" is open) still reads.
+RECORD_JS = """() => {
+  const clean = (t) => (t || '').replace(/\\s+/g, ' ').trim();
+  const table = document.querySelector('table#mw_metadata');
+  const metadata = table ? [...table.querySelectorAll('tr')]
+    .map((r) => [clean(r.querySelector('th')?.textContent), clean(r.querySelector('td')?.textContent)])
+    .filter(([k, v]) => k && v).map(([k, v]) => k + ': ' + v) : [];
+  const categories = [...document.querySelectorAll('#mw-normal-catlinks ul li a')].map((a) => clean(a.textContent));
+  const group = document.querySelector('.wbmi-entityview-statementsGroup-P180');
+  const depicts = group ? [...group.querySelectorAll('.wbmi-item')]
+    .map((i) => clean(i.querySelector('.wbmi-entity-label')?.textContent)).filter(Boolean) : [];
+  return { metadata, categories, depicts };
+}"""
 
 
 def save_three(page, stem: str, lab: Path | None = None) -> list[Path]:
@@ -207,16 +214,14 @@ def save_three(page, stem: str, lab: Path | None = None) -> list[Path]:
     page.screenshot(path=str(screen), full_page=True)
     aria = frames / f'{stem}-aria.txt'
     aria.write_text(page.locator('body').aria_snapshot(), encoding='utf-8')
-    sections = [
-        ('Metadata', _text(page, 'table#mw_metadata')),
-        ('Categories', _text(page, '#mw-normal-catlinks')),
-        ('Depicts', _text(page, '.wbmi-entityview-statementsGroup-P180')
-         or _text(page, '[data-property-id="P180"]')),
-    ]
+    found = page.evaluate(RECORD_JS)
+    sections = [('Metadata', found['metadata']), ('Categories', found['categories']),
+                ('Depicts', found['depicts'])]
     record = frames / f'{stem}-record.md'
     lines = [f'# {page.title()}', '', page.url, '']
-    for heading, body in sections:
-        lines += [f'## {heading}', '', body or '(not on this page)', '']
+    for heading, items in sections:
+        body = '\n'.join(f'- {item}' for item in items) if items else '(not on this page)'
+        lines += [f'## {heading}', '', body, '']
     record.write_text('\n'.join(lines), encoding='utf-8')
     return [screen, aria, record]
 

@@ -29,8 +29,9 @@ SITE = """<!doctype html><html><body style="font:24px sans-serif">
 <button onclick="document.getElementById('out').textContent='clicked'">Go</button>
 <button onclick="window.open('second.html')">Open</button>
 <a href="#more">More</a><p id="out"></p>
-<table id="mw_metadata"><tr><th>Camera</th><td>Nikon D90</td></tr></table>
-<div id="mw-normal-catlinks">Categories: Dodge Hall</div>
+<div style="display:none"><table id="mw_metadata"><tr><th>Camera</th><td>Nikon D90</td></tr>
+<tr><th>ISO speed rating</th><td>500</td></tr></table></div>
+<div id="mw-normal-catlinks">Categories: <ul><li><a href="#">Dodge Hall</a></li><li><a href="#">2023</a></li></ul></div>
 </body></html>"""
 
 TAKE = """from playwright.sync_api import Playwright, sync_playwright
@@ -145,8 +146,8 @@ class PlayTest(unittest.TestCase):
         for q in paths:
             self.assertTrue(q.is_file())
         record = (lab / 'frames/x-record.md').read_text()
-        self.assertIn('Nikon D90', record)
-        self.assertIn('Dodge Hall', record)
+        self.assertIn('- Camera: Nikon D90\n- ISO speed rating: 500', record)
+        self.assertIn('- Dodge Hall\n- 2023', record)
         depicts = record[record.index('Depicts'):]
         self.assertIn('(not on this page)', depicts)
         self.assertIn('button', (lab / 'frames/x-aria.txt').read_text())
@@ -155,7 +156,10 @@ class PlayTest(unittest.TestCase):
         from playwright.sync_api import sync_playwright
         lab = lab_dir()
         page_html = SITE.replace('</body>', '<div class="wbmi-entityview-statementsGroup-P180">'
-                                 'depicts Dodge Hall</div></body>')
+                                 '<h4 class="wbmi-entity-label">depicts</h4>'
+                                 '<div class="wbmi-item"><span class="wbmi-entity-label">portico</span></div>'
+                                 '<div class="wbmi-item"><span class="wbmi-entity-label">Dodge Hall</span></div>'
+                                 '</div></body>')
         (lab / 'site.html').write_text(page_html)
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
@@ -164,7 +168,7 @@ class PlayTest(unittest.TestCase):
             take.save_three(page, 'y', lab)
             browser.close()
         record = (lab / 'frames/y-record.md').read_text()
-        self.assertIn('depicts Dodge Hall', record[record.index('## Depicts'):])
+        self.assertIn('## Depicts\n\n- portico\n- Dodge Hall\n', record)
 
 
 if __name__ == '__main__':
