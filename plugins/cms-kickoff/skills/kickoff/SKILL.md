@@ -102,9 +102,8 @@ traces, flag tasks that are overdue, blocked, or missing a Done when, and on
 Tuesday evenings draft next week's PPP. Follow the steward's limits.
 ```
 
-Create it with Cowork's scheduled tasks (the `/schedule` command or the
-Scheduled section), with this project's folder attached so the task can read
-the repository. Then run it once now, so the student sees its first Steward
+Create it in Cowork's **Scheduled tasks**, with this project's folder
+attached so the task can read the repository. Then run it once now, so the student sees its first Steward
 report.
 
 This is a workflow step like any other. Suggest the student add it to their

@@ -17,7 +17,7 @@ class Manifest(unittest.TestCase):
     def test_plugin_json(self):
         p = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
         self.assertEqual(p["name"], "cms-kickoff")
-        self.assertEqual(p["version"], "0.1.0")
+        self.assertEqual(p["version"], "0.1.1")
         self.assertEqual(sorted(p["skills"]), ["./skills/kickoff", "./skills/notion-steward"])
 
     def test_listed_in_marketplace(self):
@@ -48,6 +48,8 @@ class Skills(unittest.TestCase):
     def test_schedule_prompt_is_in_kickoff(self):
         _, t = front(SKILLS / "kickoff" / "SKILL.md")
         self.assertIn("scheduled task", t)
+        self.assertIn("Scheduled tasks", t)
+        self.assertNotIn("/schedule", t)
         self.assertIn("/cms-kickoff:notion-steward", t)
 
 
