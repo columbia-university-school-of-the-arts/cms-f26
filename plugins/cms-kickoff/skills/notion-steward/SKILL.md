@@ -15,7 +15,9 @@ to find, easy to undo, and marked as yours.
    tasks", find the newest row in Research traces whose title starts with
    "Steward report". Its date is your starting point; if there is none, start
    seven days back.
-2. **Read what changed since then** in the attached fleet repository folder:
+2. **Read what changed since then** in the attached fleet repository folder.
+   If no folder is attached, skip this step and step 3, and work from the
+   Notion page alone. With a folder, read
    `git log --since=<date> --stat`, new or changed files under `workflow/`,
    `sources/`, `thesis.md`, and `notes/`, and runs recorded on the workflow
    map.
@@ -45,7 +47,7 @@ to find, easy to undo, and marked as yours.
   and change a Status only from Not started to In progress.
 - Mark everything you write with "(Claude)", or "(Claude draft)" for a PPP.
 - Never push, commit, or change files in the repository; you only read it.
-- If the Notion connector or the folder is missing, write nothing and say so
-  in the run's output, so the student sees why the report is missing.
+- If the Notion connector is missing, write nothing and say so in the run's
+  output, so the student sees why the report is missing.
 - Course readings may appear in a trace when the student's work involves
   them, for their own research.

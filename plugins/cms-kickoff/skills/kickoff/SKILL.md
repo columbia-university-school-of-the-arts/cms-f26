@@ -25,8 +25,11 @@ the connector is missing, ask the student to add Notion under Settings,
 Connectors, and to give it access to that page. If the page is missing, send
 them to the Courseworks page "Week 12: Your Research Traces and Tasks".
 
-Then read the fleet repository folder attached to this Cowork project. If no
-folder is attached, ask them to attach their fleet repository. Read, in this
+Then read the fleet repository folder attached to this Cowork project, if
+there is one. A student may start a new project from scratch without it, and
+this week's work can go into both their Notion page and their fleet
+repository. If no folder is attached, ask the student what they have so far
+toward each part and work from their answer. With a folder, read, in this
 order, whatever exists:
 
 1. `thesis.md`: their working thesis and its versions.
@@ -42,7 +45,7 @@ order, whatever exists:
 
 Tell the student in five or six lines what you found, part by part: what
 already exists toward the artifact, the map, the video, and the marketplace,
-and what is missing. Name files.
+and what is missing. Name files where there are any.
 
 **Stop here.** Ask whether that picture is right.
 
@@ -65,8 +68,8 @@ already has, with Part set.
 
 ## Step 3: The first traces
 
-From the commits, the workflow map's recorded runs, and the source notes,
-propose five to ten **Research traces**: dated moments of a search, a source
+From the commits, the workflow map's recorded runs, and the source notes, or
+from what the student tells you when no folder is attached, propose five to ten **Research traces**: dated moments of a search, a source
 read, a prompt to Claude, a run of their tool, a dead end, or a decision,
 each with what happened and what it changed. Dead ends count as much as
 successes; they are what the desktop video shows. Ask the student which to
@@ -96,14 +99,15 @@ morning, plus a run the evening before class to draft the PPP.
 The scheduled task's prompt:
 
 ```
-/cms-kickoff:notion-steward Review my fleet repository folder and my Notion
-page "Research traces and tasks" since your last Steward report. Log new
+/cms-kickoff:notion-steward Review my Notion page "Research traces and
+tasks", and my fleet repository folder if one is attached, since your last
+Steward report. Log new
 traces, flag tasks that are overdue, blocked, or missing a Done when, and on
 Tuesday evenings draft next week's PPP. Follow the steward's limits.
 ```
 
-Create it in Cowork's **Scheduled tasks**, with this project's folder
-attached so the task can read the repository. Then run it once now, so the student sees its first Steward
+Create it in Cowork's **Scheduled tasks**, in this project. If the project
+has the fleet folder attached, the task reads the repository too. Then run it once now, so the student sees its first Steward
 report.
 
 This is a workflow step like any other. Suggest the student add it to their

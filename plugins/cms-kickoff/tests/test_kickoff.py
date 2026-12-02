@@ -17,7 +17,7 @@ class Manifest(unittest.TestCase):
     def test_plugin_json(self):
         p = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
         self.assertEqual(p["name"], "cms-kickoff")
-        self.assertEqual(p["version"], "0.1.1")
+        self.assertEqual(p["version"], "0.1.2")
         self.assertEqual(sorted(p["skills"]), ["./skills/kickoff", "./skills/notion-steward"])
 
     def test_listed_in_marketplace(self):
@@ -39,6 +39,17 @@ class Skills(unittest.TestCase):
         for must in ["thesis.md", "workflow/", "sources/", "INTEGRATIONS.md",
                      "Research traces and tasks", "before writing anything to Notion"]:
             self.assertIn(must, t)
+
+    def test_kickoff_works_without_fleet_folder(self):
+        _, t = front(SKILLS / "kickoff" / "SKILL.md")
+        self.assertIn("If no folder is attached, ask the student what they have", t)
+        self.assertNotIn("ask them to attach their fleet repository", t)
+
+    def test_steward_works_without_fleet_folder(self):
+        _, t = front(SKILLS / "notion-steward" / "SKILL.md")
+        self.assertIn("If no folder is attached", t)
+        self.assertIn("If the Notion connector is missing, write nothing", t)
+        self.assertNotIn("or the folder is missing", t)
 
     def test_steward_limits(self):
         _, t = front(SKILLS / "notion-steward" / "SKILL.md")
