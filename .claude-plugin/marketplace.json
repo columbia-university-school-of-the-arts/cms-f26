@@ -29,6 +29,11 @@
       "name": "workflow-interactive",
       "source": "./plugins/workflow-interactive",
       "description": "An interactive map of any workflow you draw: swimlanes, sources with real icons, a walkthrough with a debug trace, and pull, commit, and push to your fleet repository."
+    },
+    {
+      "name": "cms-kickoff",
+      "source": "./plugins/cms-kickoff",
+      "description": "Kick off your final project from the work you already have, into your Notion page of research traces and tasks, and keep it current with a scheduled task."
     }
   ]
 }
